@@ -102,7 +102,10 @@ void main() {
     col = col * cl.a + cl.rgb;
   } else {
     vec3 hor = skyRadiance(normalize(vec3(d.x, 0.0, d.z) + vec3(0.0, 0.001, 0.0)));
-    col = mix(uSeaCol + hor * 0.06, hor, smoothstep(-0.08, 0.0, d.y));
+    // sea below: reflected sky (strong at grazing angles) + upwelling water colour
+    float fr = 0.02 + 0.98 * pow(1.0 - clamp(-d.y, 0.0, 1.0), 5.0);
+    vec3 below = uSeaCol + hor * mix(0.22, 0.9, fr);
+    col = mix(below, hor, smoothstep(-0.05, 0.0, d.y));
   }
   col += vec3(0.5, 0.55, 0.75) * uFlash * 0.4;
   gl_FragColor = vec4(col, 1.0);

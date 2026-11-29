@@ -37,6 +37,10 @@ camera.position.set(0, 60, 500);
 const time = new GameTime(7);
 const weather = new Weather(scene);
 const sky = new Sky(scene, renderer, camera);
+// fake one-bounce GI: sunlight reflected off the sea lights shaded sides and undersides
+const bounce = new THREE.DirectionalLight(0xffffff, 0);
+const skyFill = new THREE.HemisphereLight(0xffffff, 0xffffff, 0);
+scene.add(bounce, bounce.target, skyFill);
 let clouds, post;
 let ocean, boat, port, island;
 const floaters = [], statics = [], lamps = [];
@@ -290,6 +294,25 @@ function loop() {
   camera.updateMatrixWorld();
 
   sky.update(dt, time.hours, weather, camera);
+  {
+    const f = mode === 'play' && boat ? boat.pos : camera.position, s = sky.sunDir;
+    bounce.target.position.set(f.x, 0, f.z);
+    // diffuse sea bounce arrives from below on the side facing away from the sun
+    bounce.position.set(f.x - s.x * 100, -45, f.z - s.z * 100);
+    const si = sky.sunIrr, sk = sky.skyIrr;
+    // water reflects roughly 8-20 percent (more at low sun), plus diffuse skylight bouncing up
+    const refl = (0.07 + 0.06 * (1 - Math.min(1, Math.max(s.y, 0) * 2))) * Math.max(s.y, 0.0) * 2.5;
+    bounce.color.setRGB(si.x * refl + sk.x * 0.25, si.y * refl + sk.y * 0.3, si.z * refl + sk.z * 0.32);
+    const bl = Math.max(bounce.color.r, bounce.color.g, bounce.color.b);
+    if (bl > 0) bounce.color.multiplyScalar(1 / bl);
+    bounce.intensity = bl;
+    // soft sky fill so shadowed sides keep the sky colour
+    skyFill.color.setRGB(sk.x, sk.y, sk.z);
+    skyFill.groundColor.setRGB(sk.x * 0.5 + si.x * 0.04, sk.y * 0.55 + si.y * 0.04, sk.z * 0.6 + si.z * 0.04);
+    const fl = Math.max(sk.x, sk.y, sk.z, 1e-6);
+    skyFill.color.multiplyScalar(1 / fl); skyFill.groundColor.multiplyScalar(1 / fl);
+    skyFill.intensity = fl * 0.8;
+  }
   clouds.update(dt * THREE.MathUtils.clamp(time.speed, 1, 120), w, sky);
   clouds.render(renderer, camera);
   ocean.setLighting(sky, weather);

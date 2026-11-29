@@ -82,6 +82,11 @@ vec2 skyLutUV(vec3 d) {
 vec3 clearSky(vec3 dir) {
   vec3 d = normalize(vec3(dir.x, max(dir.y, 0.0) + 1e-4, dir.z));
   vec3 c = texture(uSkyLUT, skyLutUV(d)).rgb;
+  {
+    float lumC = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    float hzW = exp(-d.y * 9.0) * smoothstep(0.08, 0.4, uSunDir.y) * 0.9;
+    c = mix(c, lumC * vec3(0.90, 0.97, 1.10), hzW);
+  }
   float hz = 1.0 - d.y;
   float mu = dot(d, uMoonDir);
   c += uAirglow * (0.6 + 0.8 * hz * hz) + uMoonSky * ((1.0 + mu * mu) * (0.6 + 0.6 * hz) + 3.0 * pow(max(mu, 0.0), 40.0));
@@ -166,6 +171,13 @@ export function skyRadianceJS(dir, P, out = [0, 0, 0]) {
   const y = Math.max(dir.y, 0) + 1e-4, l = Math.hypot(dir.x, y, dir.z);
   _v.x = dir.x / l; _v.y = y / l; _v.z = dir.z / l;
   atmosphereJS(_v, P.sunDir, P.camH, SUN_E, out);
+  {
+    const lumC = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
+    const sy = P.sunDir.y, t = Math.min(1, Math.max(0, (sy - 0.08) / 0.32));
+    const hzW = Math.exp(-_v.y * 9) * t * t * (3 - 2 * t) * 0.9;
+    const tint = [0.90, 0.97, 1.10];
+    for (let c = 0; c < 3; c++) out[c] += (lumC * tint[c] - out[c]) * hzW;
+  }
   const hz = 1 - _v.y, mu = _v.x * P.moonDir.x + _v.y * P.moonDir.y + _v.z * P.moonDir.z;
   const mk = (1 + mu * mu) * (0.6 + 0.6 * hz) + 3 * Math.pow(Math.max(mu, 0), 40);
   const dk = 0.85 + 0.25 * Math.max(dir.y, 0);
