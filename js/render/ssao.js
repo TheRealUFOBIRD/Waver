@@ -80,6 +80,7 @@ uniform float uAOStrength, uGI, uShafts;
 uniform vec3 uSunUV;    // xy = sun screen uv, z = visibility
 uniform vec3 uSunCol;
 uniform float uFrame;
+uniform float uMaxLum;
 varying vec2 vUv;
 float linZ(vec2 uv) { return -viewPos(uv).z; }
 void main() {
@@ -125,6 +126,9 @@ void main() {
     float fall = 1.0 - smoothstep(0.0, 0.85, length(dir * vec2(1.6, 1.0)));
     c += uSunCol * illum * fall * uShafts * uSunUV.z;
   }
+  // clamp extreme HDR highlights so the bloom kernel cannot form square halos
+  float mx = max(max(c.r, c.g), max(c.b, 1e-4));
+  c *= min(1.0, uMaxLum / mx);
   gl_FragColor = vec4(c, col.a);
 }`;
 
@@ -144,7 +148,7 @@ export class SSAOGIPass extends Pass {
       uniforms: {
         ...shared, tDiffuse: { value: null }, tAO: { value: this.aoRT.texture }, uAORes: { value: new THREE.Vector2() },
         uAOStrength: { value: 0.85 }, uGI: { value: 0.45 }, uShafts: { value: 0.35 },
-        uSunUV: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() }, uFrame: { value: 0 },
+        uSunUV: { value: new THREE.Vector3() }, uMaxLum: { value: 20 }, uSunCol: { value: new THREE.Color() }, uFrame: { value: 0 },
       },
     });
     this.quad = new FullScreenQuad(this.aoMat);
@@ -175,10 +179,12 @@ export class SSAOGIPass extends Pass {
       m.uniforms.uInvProj.value.copy(cam.projectionMatrixInverse);
       m.uniforms.uFrame.value = (m.uniforms.uFrame.value + 1) % 64;
     }
-    const k = this.aoEnabled ? 1 : 0;
+    const useDepth = !this.taaMode; // TAA pass leaves the depth buffer stale
+    const k = this.aoEnabled && useDepth ? 1 : 0;
+    this.compMat.uniforms.uShafts.value = useDepth ? 0.35 : 0.0;
     this.compMat.uniforms.uAOStrength.value = 0.85 * k;
     this.compMat.uniforms.uGI.value = 0.45 * k;
-    if (this.aoEnabled) {
+    if (k) {
       this.aoMat.uniforms.tColor.value = readBuffer.texture;
       this.quad.material = this.aoMat;
       renderer.setRenderTarget(this.aoRT);

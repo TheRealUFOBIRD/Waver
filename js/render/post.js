@@ -58,11 +58,12 @@ export class Post {
   setSize(w, h) { this.composer.setSize(w, h); this._fxaaRes(); }
   setAO(on) { this.ssao.aoEnabled = !!on; }
   _fxaaRes() { const pr = this.renderer.getPixelRatio(); this.fxaa.material.uniforms.resolution.value.set(1 / (innerWidth * pr), 1 / (innerHeight * pr)); }
-  setAA(mode) { this.fxaa.enabled = mode === 'fxaa'; this.taa.enabled = mode === 'taa'; this.renderPass.enabled = !this.taa.enabled; this.ssao.enabled = !this.taa.enabled; this._fxaaRes(); }
+  setAA(mode) { this.fxaa.enabled = mode === 'fxaa'; this.taa.enabled = mode === 'taa'; this.renderPass.enabled = !this.taa.enabled; this.ssao.taaMode = this.taa.enabled; this._fxaaRes(); }
   render(dt, exposure) {
     this.renderer.toneMappingExposure = exposure;
     // bloom runs on linear HDR before exposure: keep the threshold constant in display terms
     this.bloom.threshold = 2.2 / exposure;
+    this.ssao.compMat.uniforms.uMaxLum.value = 14 / exposure;
     this.final.uniforms.uTime.value += dt;
     this.composer.render(dt);
   }
