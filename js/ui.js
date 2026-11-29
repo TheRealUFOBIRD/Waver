@@ -1,4 +1,5 @@
 // Waver — DOM UI (loading, menu, HUD, admin, toasts)
+import "./fonts.js";
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 const dirName = d => DIRS[Math.round((((d % 360) + 360) % 360) / 45) % 8];

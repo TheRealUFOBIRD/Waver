@@ -4,32 +4,61 @@ import { Sky } from './sky.js';
 import { Weather, PRESETS } from './weather.js';
 import { GameTime } from './time.js';
 import { Boat, Floater } from './boat.js';
-import { islandHeight, createIsland, createPort, createBoatModel, createSpawnable } from './models.js';
+import { islandHeight, createIsland, createPort, createBoatModel, createSpawnable, preloadTextures } from './models.js';
 import { UI } from './ui.js';
+import { Clouds } from './render/clouds.js';
+import { Post } from './render/post.js';
+
+// ---------- quality ----------
+const QUALITY = [
+  { cloudScale: 0.3, steps: 36, lsteps: 4, refl: false, reflScale: 0.35, msaa: 0 },
+  { cloudScale: 0.4, steps: 48, lsteps: 5, refl: true, reflScale: 0.35, msaa: 2 },
+  { cloudScale: 0.5, steps: 60, lsteps: 6, refl: true, reflScale: 0.5, msaa: 4 },
+];
+const qParam = new URLSearchParams(location.search).get('quality');
+let qLevel = { low: 0, medium: 1, high: 2 }[qParam] ?? 2;
+const autoQuality = qParam == null;
 
 const canvas = document.getElementById('game');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.95;
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 10000);
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 12000);
 camera.position.set(0, 60, 500);
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
 
 const time = new GameTime(7);
 const weather = new Weather(scene);
-const sky = new Sky(scene);
+const sky = new Sky(scene, renderer, camera);
+let clouds, post;
 let ocean, boat, port, island;
-const floaters = [], statics = [];
+const floaters = [], statics = [], lamps = [];
 let mode = 'loading', freeCam = false, headlightOn = false;
+const bufSize = new THREE.Vector2();
+
+function applyQuality() {
+  const q = QUALITY[qLevel];
+  if (clouds) clouds.setQuality(q.cloudScale, q.steps, q.lsteps);
+  if (ocean) { ocean.reflOn = q.refl; ocean.reflScale = q.reflScale; }
+  onResize();
+}
+function onResize() {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.getDrawingBufferSize(bufSize);
+  if (post) post.setSize(innerWidth, innerHeight);
+  if (clouds) clouds.resize(bufSize.x, bufSize.y);
+  if (ocean) ocean.resize(bufSize.x, bufSize.y);
+  if (sky.domeU) sky.domeU.uScreen.value.copy(bufSize);
+  sky.resize();
+}
+addEventListener('resize', onResize);
 
 const SPAWN = { port: [10, 150, Math.PI], north: [0, -300, Math.PI], sea: [420, 380, 0.8] };
 
@@ -73,6 +102,7 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; if (boat
 function spawn(type) {
   if (!boat) return;
   const obj = createSpawnable(type);
+  sky.setupMaterials(obj);
   const fx = -Math.sin(boat.yaw), fz = -Math.cos(boat.yaw);
   const x = boat.pos.x + fx * 25, z = boat.pos.z + fz * 25;
   scene.add(obj);
@@ -120,17 +150,29 @@ async function boot() {
       setWind: (v) => { weather.windOverride = v; },
     },
   });
-  UI.setLoading(0.1, 'Shaping the island…'); await tick();
+  UI.setLoading(0.05, 'Forming the clouds…'); await tick();
+  clouds = new Clouds(renderer, sky.shared);
+  sky.attachClouds(clouds);
+  post = new Post(renderer, scene, camera, { msaa: QUALITY[qLevel].msaa });
+  UI.setLoading(0.15, 'Shaping the island…'); await tick();
   island = createIsland(); scene.add(island);
   UI.setLoading(0.45, 'Building the harbour…'); await tick();
   port = createPort(); scene.add(port.group);
-  UI.setLoading(0.65, 'Filling the ocean…'); await tick();
-  ocean = new Ocean(scene, islandHeight);
-  UI.setLoading(0.85, 'Rigging the boat…'); await tick();
+  UI.setLoading(0.6, 'Filling the ocean…'); await tick();
+  ocean = new Ocean(scene, islandHeight, { shared: sky.shared, renderer });
+  UI.setLoading(0.8, 'Rigging the boat…'); await tick();
   const model = createBoatModel(); scene.add(model);
   boat = new Boat(model, ocean, islandHeight);
   boat.place(...SPAWN.port);
-  const hl = model.userData.headlight; if (hl) { hl.decay = 1; hl.distance = 120; hl.angle = 0.45; hl.penumbra = 0.5; }
+  const hl = model.userData.headlight; if (hl) { hl.decay = 2; hl.distance = 160; hl.angle = 0.42; hl.penumbra = 0.5; }
+  UI.setLoading(0.9, 'Loading textures…'); await tick();
+  try { await preloadTextures(); } catch (e) { console.warn('texture preload', e); }
+  // lamps reflected by the water
+  port.lights.forEach((l) => lamps.push(l));
+  if (island.userData.lampLight) lamps.push(island.userData.lampLight);
+  if (model.userData.lantern) lamps.push(model.userData.lantern);
+  sky.setupMaterials(scene);
+  applyQuality();
   UI.setLoading(1, 'Ready'); await tick();
   renderer.compile(scene, camera);
   UI.hideLoading(); UI.showMenu();
@@ -140,20 +182,33 @@ async function boot() {
 // ---------- loop ----------
 const clock = new THREE.Clock();
 const tmpV = new THREE.Vector3();
-let lighthouse = null;
+const lampTmp = Array.from({ length: 64 }, () => ({ pos: new THREE.Vector3(), color: new THREE.Color(), intensity: 0, d: 0 }));
 function nightLights(n) {
   if (port) {
-    port.lights.forEach((l) => { l.intensity = n * 30; l.decay = 1.6; });
-    (port.group.userData.lampMaterials || []).forEach((m) => (m.emissiveIntensity = 0.2 + n * 3));
+    port.lights.forEach((l) => { l.intensity = n * 22; l.decay = 2; l.distance = 32; });
+    (port.group.userData.lampMaterials || []).forEach((m) => (m.emissiveIntensity = n * 14));
   }
   if (island) {
-    if (lighthouse === null) { lighthouse = island.userData.lampLight || false; }
-    if (lighthouse) lighthouse.intensity = n * 60;
+    const u = island.userData;
+    if (u.lampLight) { u.lampLight.intensity = n * 320; u.lampLight.decay = 2; u.lampLight.distance = 260; }
+    if (u.lampMaterial) u.lampMaterial.emissiveIntensity = n * 30;
   }
   const u = boat.mesh.userData;
-  if (u.lantern) { u.lantern.intensity = n * 12; u.lantern.decay = 1.5; }
-  if (u.headlight) u.headlight.intensity = headlightOn ? 80 : 0;
-  if (u.windowMaterial) u.windowMaterial.emissiveIntensity = 0.1 + n * 2.5;
+  if (u.lantern) { u.lantern.intensity = n * 9; u.lantern.decay = 2; }
+  if (u.lanternMaterial) u.lanternMaterial.emissiveIntensity = n * 12;
+  if (u.headlight) u.headlight.intensity = headlightOn ? 450 : 0;
+  if (u.windowMaterial) u.windowMaterial.emissiveIntensity = 0.05 + n * 3;
+}
+function updateLamps() {
+  let k = 0;
+  for (const l of lamps) {
+    if (l.intensity <= 0 || k >= lampTmp.length) continue;
+    const t = lampTmp[k++];
+    l.getWorldPosition(t.pos); t.color.copy(l.color); t.intensity = l.intensity;
+    t.d = t.pos.distanceToSquared(camera.position) / Math.max(l.intensity, 1e-3);
+  }
+  const list = lampTmp.slice(0, k).sort((a, b) => a.d - b.d);
+  ocean.setLamps(list);
 }
 
 function updateCamera(dt) {
@@ -189,13 +244,14 @@ function updateCamera(dt) {
   camera.lookAt(cam.target);
 }
 
-let hudT = 0;
+let hudT = 0, perfT = 0, perfN = 0, perfSum = 0, sweepT = 0;
 function loop() {
   requestAnimationFrame(loop);
   const dt = Math.min(clock.getDelta(), 0.1);
-  if (mode === 'loading') { renderer.render(scene, camera); return; }
   time.update(dt);
-  weather.update(dt, camera);
+  const L = weather.light;
+  L.sky.copy(sky.skyIrr); L.sun.copy(sky.sunIrr); L.sunDir.copy(sky.sunDir); L.fog.copy(sky.fogColor);
+  weather.update(dt, camera, ocean);
   const w = weather.state;
   ocean.scale = weather.waveScale;
   ocean.windAngle = w.windAngle;
@@ -211,18 +267,18 @@ function loop() {
   }
   for (const f of floaters) f.update(dt, w.wind, w.windAngle, islandHeight);
   updateCamera(dt);
-  sky.update(dt, time.hours, w, mode === 'play' ? boat.pos : tmpV.set(0, 0, 0), camera);
-  if (mode !== 'play') { sky.sun.shadow.camera.left = sky.sun.shadow.camera.bottom = -70; }
+  camera.updateMatrixWorld();
 
-  const u = ocean.uniforms;
-  u.uSunDir.value.copy(sky.sunDir); u.uMoonDir.value.copy(sky.moonDir);
-  u.uSunCol.value.copy(sky.uniforms.uSunCol.value);
-  u.uZenith.value.copy(sky.uniforms.uZenith.value); u.uHorizon.value.copy(sky.uniforms.uHorizon.value);
-  u.uAmbient.value = sky.ambient; u.uSunStrength.value = sky.sunStrength; u.uMoonStrength.value = sky.moonStrength;
-  u.uFlash.value = w.flash;
-  u.uFoamAmt.value = THREE.MathUtils.clamp(0.15 + weather.waveScale * 0.35, 0, 1.2);
-  u.uRipple.value = 0.12 + w.wind * 0.006 + w.rain * 0.08;
+  sky.update(dt, time.hours, weather, camera);
+  clouds.update(dt, w, sky);
+  clouds.render(renderer, camera);
+  ocean.setLighting(sky, weather);
+  ocean.updateWake(dt, boat);
   nightLights(sky.night);
+  updateLamps();
+
+  // safety net: register any new materials for cascaded shadows
+  if ((sweepT += dt) > 2) { sweepT = 0; sky.setupMaterials(scene); }
 
   hudT += dt;
   if (mode === 'play' && hudT > 0.1) {
@@ -233,7 +289,21 @@ function loop() {
       heading: boat.heading, speed: boat.speed * 1.944, throttle: boat.throttle, timeSpeed: time.speed,
     });
   }
-  renderer.render(scene, camera);
+
+  // shadows once per frame (shared by the reflection and main pass)
+  renderer.shadowMap.needsUpdate = true;
+  const reflDone = ocean.renderReflection(renderer, scene, camera, [ocean.mesh, sky.dome, weather.bolt, ...weather.meshes]);
+  if (reflDone) renderer.shadowMap.needsUpdate = false;
+  post.render(dt, sky.exposure);
+
+  // adaptive quality (only when not forced via ?quality=)
+  if (autoQuality && qLevel > 0) {
+    perfT += dt; perfSum += dt; perfN++;
+    if (perfT > 3) {
+      if (perfSum / perfN > 1 / 45 && clock.elapsedTime > 6) { qLevel--; applyQuality(); console.info('Waver: quality ->', qLevel); }
+      perfT = perfSum = perfN = 0;
+    }
+  }
 }
 
 boot().then(loop).catch((e) => { console.error(e); document.body.insertAdjacentHTML('beforeend', `<pre style="position:fixed;top:0;left:0;color:#f88;z-index:9999;padding:12px">${e.stack || e}</pre>`); });
