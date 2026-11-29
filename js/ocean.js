@@ -45,7 +45,13 @@ float terrainH(vec2 xz) {
   float h = textureLod(uTerrain, clamp(tuv, 0.0, 1.0), 0.0).r;
   return mix(h, -90.0, smoothstep(0.4, 0.5, edge));
 }
-float shoalF(vec2 xz) { return mix(0.25, 1.0, smoothstep(0.3, 6.0, -terrainH(xz))); }
+// island shelter (lee of the island + harbour cove) on top of shallow-water attenuation
+float shelterF(vec2 xz) {
+  float s = mix(0.4, 1.0, smoothstep(250.0, 650.0, length(xz)));
+  float hb = mix(0.3, 1.0, smoothstep(40.0, 130.0, length(xz - vec2(0.0, 150.0))));
+  return min(s, hb);
+}
+float shoalF(vec2 xz) { return mix(0.25, 1.0, smoothstep(0.3, 6.0, -terrainH(xz))) * shelterF(xz); }
 `;
 
 function fftDecl(n) {
@@ -931,7 +937,9 @@ export class Ocean {
       const t = THREE.MathUtils.smoothstep(edge, 0.4, 0.5);
       h = (a + (b - a) * tz) * (1 - t) - 90 * t;
     }
-    return 0.25 + 0.75 * THREE.MathUtils.smoothstep(-h, 0.3, 6.0);
+    const ss = THREE.MathUtils.smoothstep, r = Math.hypot(x, z), rh = Math.hypot(x, z - 150);
+    const shelter = Math.min(0.4 + 0.6 * ss(r, 250, 650), 0.3 + 0.7 * ss(rh, 40, 130));
+    return (0.25 + 0.75 * ss(-h, 0.3, 6.0)) * shelter;
   }
 
   _disp(x, z, out) {
