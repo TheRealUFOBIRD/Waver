@@ -26,7 +26,7 @@ uniform sampler2D tColor;
 uniform vec2 uRes;      // AO target resolution
 uniform float uRadius, uFrame, uGIClamp;
 varying vec2 vUv;
-#define N_SAMPLES 10
+#define N_SAMPLES 12
 void main() {
   float d0 = texture(tDepth, vUv).x;
   if (d0 >= 0.99999) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
@@ -179,7 +179,7 @@ export class SSAOGIPass extends Pass {
       m.uniforms.tDepth.value = depth;
       m.uniforms.uProj.value.copy(cam.projectionMatrix);
       m.uniforms.uInvProj.value.copy(cam.projectionMatrixInverse);
-      m.uniforms.uFrame.value = (m.uniforms.uFrame.value + 1) % 64;
+      m.uniforms.uFrame.value = 0; // static noise: no frame-to-frame shimmer (no TAA to resolve it)
     }
     const useDepth = !this.taaMode; // TAA pass leaves the depth buffer stale
     const k = this.aoEnabled && useDepth ? 1 : 0;

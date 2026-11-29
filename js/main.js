@@ -16,7 +16,7 @@ let settings = { aa: 'fxaa', ao: true, scale: 'auto' };
 const QUALITY = [
   { cloudScale: 0.3, steps: 36, lsteps: 4, refl: false, reflScale: 0.35, msaa: 0 },
   { cloudScale: 0.35, steps: 40, lsteps: 4, refl: true, reflScale: 0.3, msaa: 0 },
-  { cloudScale: 0.42, steps: 46, lsteps: 5, refl: true, reflScale: 0.4, msaa: 2 },
+  { cloudScale: 0.46, steps: 54, lsteps: 5, refl: true, reflScale: 0.34, msaa: 2 },
 ];
 const qParam = new URLSearchParams(location.search).get('quality');
 let qLevel = { low: 0, medium: 1, high: 2 }[qParam] ?? 2;
@@ -48,7 +48,7 @@ const skyFill = new THREE.HemisphereLight(0xffffff, 0xffffff, 0);
 scene.add(bounce, bounce.target, skyFill);
 let clouds, post;
 const vegSmall = [], vegAll = [];
-let shadowFrame = 0, reflFrame = 0;
+let shadowFrame = 0, reflFrame = 0, drsSlow = 0, drsFast = 0, drsDownAt = -1e9;
 let grass = null, ocean, boat, port, island;
 const floaters = [], statics = [], lamps = [];
 let mode = 'loading', freeCam = false, headlightOn = false;
@@ -367,7 +367,7 @@ function loop() {
 
   // shadows once per frame (shared by the reflection and main pass)
   renderer.shadowMap.needsUpdate = true;
-  const reflDone = (reflFrame++ & 1) === 0 && ocean.renderReflection(renderer, scene, camera, [ocean.mesh, sky.dome, weather.bolt, ...weather.meshes, ...(grass ? grass.meshes : []), ...vegSmall]);
+  const reflDone = ocean.renderReflection(renderer, scene, camera, [ocean.mesh, sky.dome, weather.bolt, ...weather.meshes, ...(grass ? grass.meshes : []), ...vegSmall]);
   if (reflDone) renderer.shadowMap.needsUpdate = false;
   if (grass) grass.update(dt, camera, w.wind, w.windAngle);
   ocean.renderRefraction(renderer, scene, camera, [ocean.mesh, weather.bolt, ...weather.meshes, ...(grass ? grass.meshes : []), ...vegAll]);
@@ -380,8 +380,12 @@ function loop() {
   if (perfT > 1.5) {
     const avg = perfSum / perfN;
     if ((settings.scale ?? 'auto') === 'auto' && clock.elapsedTime > 5 && mode !== 'loading') {
-      if (avg > 1 / 55 && renderScale > 0.55) setRenderScale(renderScale - 0.1);
-      else if (avg < 1 / 80 && renderScale < 1) setRenderScale(renderScale + 0.05);
+      // hysteresis: only react to a sustained trend, and never scale back up soon after scaling down
+      drsSlow = avg > 1 / 50 ? drsSlow + 1 : 0;
+      drsFast = avg < 1 / 90 ? drsFast + 1 : 0;
+      const sinceDown = clock.elapsedTime - drsDownAt;
+      if (drsSlow >= 2 && renderScale > 0.55) { setRenderScale(renderScale - 0.1); drsSlow = 0; drsDownAt = clock.elapsedTime; }
+      else if (drsFast >= 4 && sinceDown > 20 && renderScale < 1) { setRenderScale(renderScale + 0.05); drsFast = 0; }
       else if (avg > 1 / 40 && renderScale <= 0.55 && autoQuality && qLevel > 0) { qLevel--; applyQuality(); console.info('Waver: quality ->', qLevel); }
     }
     perfT = perfSum = perfN = 0;
