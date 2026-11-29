@@ -14,7 +14,9 @@ import { detailTexture, foamTexture } from './water/watertex.js';
 
 const NW = 16;          // Gerstner waves
 const NSPRAY = 8;       // first waves exposed as ocean.waves (weather spray uses uWaves[8])
-const WAKE_N = 28;
+const WAKE_N = 40;
+const WAKE_DT = 0.3;                       // seconds between trail points
+const WAKE_LIFE = (WAKE_N - 2) * WAKE_DT;  // the trail fades out completely before points are dropped
 const LAMPS = 6;
 const TERRAIN_RECT = [-400, -400, 800];
 const TERRAIN_RES = 384;
@@ -101,13 +103,14 @@ float wakeField(vec2 xz, out float fw) {
     float d = length(ap - ab * hh);
     float age = mix(a.z, b.z, hh);
     float st = mix(a.w, b.w, hh);
-    float decay = exp(-age * 0.28) * st;
+    float decay = exp(-age * 0.22) * st * (1.0 - smoothstep(${(WAKE_LIFE * 0.55).toFixed(2)}, ${(WAKE_LIFE * 0.97).toFixed(2)}, age));
     if (decay < 0.003) continue;
     float wdt = 0.85 + age * 0.45;
     float core = exp(-d * d / (wdt * wdt));
     float armR = 1.25 + age * 1.6, armW = 0.32 + age * 0.2;
-    float arm = exp(-wkSq((d - armR) / armW));
-    float rip = cos((d - armR) * 3.6) * exp(-wkSq((d - armR) / (armW * 3.0)));
+    float grow = smoothstep(0.0, 0.8, age);            // waves build up behind the stern instead of popping in
+    float arm = exp(-wkSq((d - armR) / armW)) * grow;
+    float rip = cos((d - armR) * 3.6) * exp(-wkSq((d - armR) / (armW * 3.0))) * grow;
     fw = max(fw, (core * 0.9 + arm * 0.65) * decay);
     float churn = core * (0.18 + 0.12 * sin(d * 9.0 + age * 7.0 + xz.x * 1.3));
     h = max(h, (arm * 0.55 + rip * 0.22 + churn) * decay * 0.6);
@@ -234,13 +237,14 @@ float wakeField(vec2 xz, out float fw) {
     float d = length(ap - ab * hh);
     float age = mix(a.z, b.z, hh);
     float st = mix(a.w, b.w, hh);
-    float decay = exp(-age * 0.28) * st;
+    float decay = exp(-age * 0.22) * st * (1.0 - smoothstep(${(WAKE_LIFE * 0.55).toFixed(2)}, ${(WAKE_LIFE * 0.97).toFixed(2)}, age));
     if (decay < 0.003) continue;
     float wdt = 0.85 + age * 0.45;
     float core = exp(-d * d / (wdt * wdt));
     float armR = 1.25 + age * 1.6, armW = 0.32 + age * 0.2;
-    float arm = exp(-wkSq((d - armR) / armW));
-    float rip = cos((d - armR) * 3.6) * exp(-wkSq((d - armR) / (armW * 3.0)));
+    float grow = smoothstep(0.0, 0.8, age);            // waves build up behind the stern instead of popping in
+    float arm = exp(-wkSq((d - armR) / armW)) * grow;
+    float rip = cos((d - armR) * 3.6) * exp(-wkSq((d - armR) / (armW * 3.0))) * grow;
     fw = max(fw, (core * 0.9 + arm * 0.65) * decay);
     float churn = core * (0.18 + 0.12 * sin(d * 9.0 + age * 7.0 + xz.x * 1.3));
     h = max(h, (arm * 0.55 + rip * 0.22 + churn) * decay * 0.6);
@@ -831,16 +835,18 @@ export class Ocean {
   updateWake(dt, boat) {
     const fx = -Math.sin(boat.yaw), fz = -Math.cos(boat.yaw);
     const sx = boat.pos.x - fx * 3.3, sz = boat.pos.z - fz * 3.3;
-    const st = THREE.MathUtils.clamp(boat.speed / 7, 0, 1);
+    const stT = THREE.MathUtils.clamp(boat.speed / 7, 0, 1);
+    this._wakeSt = (this._wakeSt ?? 0) + (stT - (this._wakeSt ?? 0)) * Math.min(1, dt * 2.5);
+    const st = this._wakeSt;
     const pts = this._wakePts;
     for (const p of pts) p.age += dt;
     this._wakeT += dt;
-    if (this._wakeT > 0.3) {
+    if (this._wakeT > WAKE_DT) {
       this._wakeT = 0;
       pts.unshift({ x: sx, z: sz, age: 0, s: st });
       if (pts.length > WAKE_N - 1) pts.pop();
     }
-    while (pts.length && pts[pts.length - 1].age > 12) pts.pop();
+    while (pts.length && pts[pts.length - 1].age > WAKE_LIFE) pts.pop();
     this.wake[0].set(sx, sz, 0, st);
     let minX = sx, maxX = sx, minZ = sz, maxZ = sz;
     pts.forEach((p, i) => {
