@@ -213,6 +213,12 @@ export const UI = {
   hideMenu() { E.menu && E.menu.classList.add('hidden'); },
   showHUD() { E.hud && E.hud.classList.remove('hidden'); },
   hideHUD() { E.hud && E.hud.classList.add('hidden'); },
+  // per-frame helm wheel (rudder -1..1, positive = port/left)
+  setHelm(rudder) {
+    if (!E.wheel) return;
+    const a = Math.round(-rudder * 1600) / 10;
+    if (a !== E.wheelA) { E.wheelA = a; E.wheel.style.transform = `rotate(${a}deg)`; }
+  },
   // per-frame compass (camera view direction) + bow marker
   setCompass(camHeading, shipHeading) {
     if (!E.strip) return;
@@ -257,7 +263,6 @@ export const UI = {
       const ord = t > 0.7 ? 'FULL AHEAD' : t > 0.3 ? 'HALF AHEAD' : t > 0.04 ? 'SLOW AHEAD' : t < -0.35 ? 'FULL ASTERN' : t < -0.04 ? 'HALF ASTERN' : 'STOP';
       if (E.tOrder.textContent !== ord) { E.tOrder.textContent = ord; E.tOrder.className = 't-order ' + (t > 0.04 ? 'ahead' : t < -0.04 ? 'astern' : ''); }
     }
-    if (d.rudder != null) E.wheel.setAttribute('transform', `rotate(${(-d.rudder * 160).toFixed(1)} 50 50)`);
     if (d.waveScale != null && !S.drag.wave) { E.ar.wave.value = d.waveScale; E.av.wave.textContent = (+d.waveScale).toFixed(2); }
     if (d.timeSpeed != null && d.timeSpeed !== S.timeSpeed) { S.timeSpeed = d.timeSpeed; syncTS(); }
     if (d.freeCam != null && !!d.freeCam !== S.freeCam) { S.freeCam = !!d.freeCam; syncFC(); }

@@ -343,6 +343,7 @@ function loop() {
   if (mode === 'play') {
     camera.getWorldDirection(_camDir);
     UI.setCompass(Math.atan2(_camDir.x, -_camDir.z) * 180 / Math.PI, boat.heading);
+    UI.setHelm(boat.rudder);
   }
   hudT += dt;
   if (mode === 'play' && hudT > 0.1) {
