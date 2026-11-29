@@ -254,6 +254,8 @@ function halfTable() {
 }
 
 // ---------------------------------------------------------------- class
+import { FFTCpu } from './fftcpu.js';
+
 export class FFTOcean {
   constructor(renderer, opts = {}) {
     this.renderer = renderer;
@@ -335,6 +337,9 @@ export class FFTOcean {
 
     this._bound = [];
     this._initReadback(opts);
+    // CPU height queries come from a replica of the dominant modes (GPU readbacks stall in some browsers)
+    this.cpu = new FFTCpu(this, { maxModes: opts.cpuModes ?? 500 });
+    this._cpuBuilt = false; this._cpuRebuildT = -1e9;
   }
 
   // ------------------------------------------------------------ spectrum parameters
@@ -392,7 +397,6 @@ export class FFTOcean {
     const r = this.renderer, N = this.size, C = this.cascadeCount;
     const prevRT = r.getRenderTarget(), prevAuto = r.autoClear, prevXR = r.xr.enabled;
     r.autoClear = false; r.xr.enabled = false;
-    this._pollReadbacks();
 
     // spectrum (only when wind changed; throttled while it drifts)
     const changed = this._specKey === null || Math.abs(wind - this._wind) > 0.02 || Math.abs(wrapA(windAngle - this._windAngle)) > 0.002;
@@ -405,12 +409,15 @@ export class FFTOcean {
       u.uDepth.value = this.depth; u.uCut.value = this.cutoff; u.uSeed.value = this.seed >>> 0;
       this._pass(this._mSpec, this._spec);
       this._wind = wind; this._windAngle = windAngle; this._specKey = 1; this._lastSpecTime = this.time;
+      // CPU replica: immediately on big changes, otherwise at most once per second while the wind drifts
+      if (big || this.time - this._cpuRebuildT > 1.0) { this.cpu.rebuild(p); this._cpuBuilt = true; this._cpuRebuildT = this.time; }
     }
 
     // time evolution -> pp[0]
     const ue = this._mEvolve.uniforms;
     ue.uTimeFrac.value = (this.time % TIME_PERIOD) / TIME_PERIOD;
     ue.uAmp.value = scale;
+    if (this._cpuBuilt) this.cpu.evolve(ue.uTimeFrac.value, ue.uW0.value, scale, choppiness);
     ue.uDepth.value = this.depth;
     this._pass(this._mEvolve, this._pp[0]);
 
@@ -442,7 +449,8 @@ export class FFTOcean {
     this._foamIdx = 1 - fi;
 
     // async CPU readback (probe windows around the focus)
-    if (this._rb.length) this._issueReadback();
+    // readbacks are issued every 3rd frame and consumed >= 2 frames later (no GPU stalls / micro-stutter)
+    this._frameNo = (this._frameNo || 0) + 1;   // (GPU readback path disabled: see FFTCpu)
 
     r.setRenderTarget(prevRT); r.autoClear = prevAuto; r.xr.enabled = prevXR;
   }
@@ -469,8 +477,8 @@ export class FFTOcean {
     this._qx = 0; this._qz = 0; this._qn = 0;
     if (!this.supported || !this.cpuCascades) return;
     const wins = [
-      { n: opts.probeSize ?? 128, sp: opts.probeSpacing ?? 0.4, snap: 8 },
-      { n: 128, sp: opts.farSpacing ?? 4, snap: 32 },
+      { n: opts.probeSize ?? 64, sp: opts.probeSpacing ?? 0.5, snap: 8 },
+      { n: 48, sp: opts.farSpacing ?? 10, snap: 40 },
     ];
     const rtOpts = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, generateMipmaps: false };
     for (const w of wins) { w.rt = new THREE.WebGLRenderTarget(w.n, w.n, rtOpts); this.renderer.setRenderTarget(w.rt); }
@@ -523,15 +531,21 @@ export class FFTOcean {
     slot.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     slot.t = this.time;
     slot.order = this._rbFrame;
+    slot.frame = this._frameNo;
   }
   _pollReadbacks() {
     const gl = this.gl;
+    let reads = 0;
     for (const w of this._rb) {
       for (;;) {
+        if (reads >= 1) break;                          // at most one buffer read per frame
         let s = null;
         for (const c of w.slots) if (c.sync && (!s || c.order < s.order)) s = c;
-        if (!s || gl.getSyncParameter(s.sync, gl.SYNC_STATUS) !== gl.SIGNALED) break;
-        gl.deleteSync(s.sync); s.sync = null;
+        if (!s || (this._frameNo || 0) - (s.frame || 0) < 2) break;
+        // Chrome only takes the async (non-stalling) path if the fence was seen signaled in an EARLIER task
+        if (!s.seen) { if (gl.getSyncParameter(s.sync, gl.SYNC_STATUS) === gl.SIGNALED) s.seen = true; break; }
+        reads++;
+        gl.deleteSync(s.sync); s.sync = null; s.seen = false;
         const arr = w.pool.pop() || w.mkArr();
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, s.pbo);
         gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, arr);
@@ -543,7 +557,7 @@ export class FFTOcean {
   }
 
   // ------------------------------------------------------------ CPU queries
-  get cpuReady() { return this._rb.length > 0 && this._rb[0].snaps.length > 0; }
+  get cpuReady() { return this._cpuBuilt; }
 
   // samples channel-block of the probe windows at world (x,z): out[0..3] = h, dh/dx, dh/dz, foam. false if outside.
   _probe(x, z, out) {
@@ -577,16 +591,13 @@ export class FFTOcean {
   }
 
   heightAt(x, z) {
-    this._qx += x; this._qz += z; this._qn++;
-    const o = this._pv || (this._pv = new Float32Array(4));
-    return this._probe(x, z, o) ? o[0] : 0;
+    return this._cpuBuilt ? this.cpu.heightAt(x, z) : 0;
   }
 
   // out.x = dh/dx, out.y = dh/dz, out.foam = foam 0..1 (all on the displaced surface)
   slopeAt(x, z, out = { x: 0, y: 0 }) {
-    const o = this._pv || (this._pv = new Float32Array(4));
-    if (this._probe(x, z, o)) { out.x = o[1]; out.y = o[2]; out.foam = o[3]; }
-    else { out.x = out.y = 0; out.foam = 0; }
+    if (this._cpuBuilt) return this.cpu.slopeAt(x, z, out);
+    out.x = out.y = 0; out.foam = 0;
     return out;
   }
 
