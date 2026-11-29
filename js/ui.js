@@ -117,7 +117,7 @@ function buildAdmin() {
     <section><h4>Time <span class="val" data-v="time">06:00</span></h4>
       <input type="range" min="0" max="24" step="0.1" value="6" data-r="time">
       <div class="row">${[0, 1, 10, 60, 600].map(m => `<button class="abtn${m === 1 ? ' on' : ''}" data-ts="${m}">x${m}</button>`).join('')}</div>
-      <div class="note">x1 = 1 game minute per real second</div></section>
+      <div class="note">x1 = 1 game minute per 10 real seconds</div></section>
     <section><h4>Ocean</h4>
       <label>Wave scale <span class="val" data-v="wave">1.00</span></label>
       <input type="range" min="0" max="3" step="0.05" value="1" data-r="wave">
