@@ -185,7 +185,7 @@ void main() {
   }
 
   // ---- detail normals ----
-  float wf = clamp(0.45 + uWind * 0.035, 0.3, 2.2) * uDetailAmp;
+  float wf = clamp(0.85 + uWind * 0.035, 0.6, 2.2) * uDetailAmp;
   vec2 wd = uWindDir;
   vec2 g = detailLayer(xz, wd, 43.0, 1.6, 0.075 * wf)
          + detailLayer(xz, rot2(wd, 0.7), 13.0, 1.0, 0.06 * wf)
@@ -199,15 +199,15 @@ void main() {
   float NdV = max(dot(N, V), 1e-3);
 
   // ---- reflection ----
-  float rough = clamp(0.03 + dist * 0.00008 + uWind * 0.002, 0.03, 0.4);
+  float rough = clamp(0.07 + dist * 0.0001 + uWind * 0.003, 0.07, 0.5);
   vec3 R = reflect(-V, N);
   R.y = abs(R.y);
   vec3 env = textureLod(uEnv, R, rough * uEnvMaxLod * 0.8).rgb;
   if (uReflOn > 0.5) {
     vec4 rc = uReflMat * vec4(xz.x, 0.0, xz.y, 1.0);
-    vec2 ruv = rc.xy / rc.w + (N.xz - slope * 0.0) * 0.035;
+    vec2 ruv = rc.xy / rc.w + N.xz * vec2(0.05, 0.11);
     vec4 pr = texture(uRefl, ruv);
-    env = mix(env, pr.rgb, pr.a);
+    env = mix(env, pr.rgb, pr.a * 0.75);
   }
   env += vec3(0.5, 0.55, 0.75) * uFlash * 0.6;
   float F = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
@@ -236,10 +236,10 @@ void main() {
   vec2 bxz = xz + Rf.xz * tb;
   float bd = max(vWorld.y - terrainH(bxz), 0.0);
   tb = min(bd / ry, 300.0);
-  vec3 sigT = vec3(0.42, 0.075, 0.045);
+  vec3 sigT = vec3(0.40, 0.11, 0.075);
   vec3 Tv = exp(-sigT * tb);
   vec3 Ein = uSunIrr * max(uSunDir.y, 0.0) + uMoonIrr * max(uMoonDir.y, 0.0) + uSkyIrr;
-  vec3 deep = Ein * uScatter + lampDiff * uScatter * 0.5;
+  vec3 deep = Ein * uScatter * vec3(3.0, 3.6, 3.2) + lampDiff * uScatter * 1.5;
   vec3 Tdown = exp(-sigT * bd * 1.15);
   vec2 cu = bxz + vec2(uSunDir.x, uSunDir.z) * bd;
   float c1 = texture(uDetail, cu / 6.0 + vec2(uTime * 0.031, uTime * 0.017)).a;

@@ -175,6 +175,7 @@ async function boot() {
   applyQuality();
   UI.setLoading(1, 'Ready'); await tick();
   renderer.compile(scene, camera);
+  window.__waver = { ocean, sky, post, weather, renderer, scene, camera };
   UI.hideLoading(); UI.showMenu();
   mode = 'menu';
 }
