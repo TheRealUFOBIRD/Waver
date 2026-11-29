@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { Ocean } from './ocean.js';
 import { createSeabed } from './seabed.js';
 import { GrassField } from './grassfield.js';
+import { updateLOD, addCull } from './lod.js';
+import { updateVegetationLod, bakeImpostors } from './nature/vegetation.js';
 import { Sky } from './sky.js';
 import { Weather, PRESETS } from './weather.js';
 import { GameTime } from './time.js';
@@ -177,7 +179,7 @@ async function boot() {
   post.setAA(settings.aa); post.setAO(settings.ao !== false);
   UI.setLoading(0.15, 'Shaping the island…'); await tick();
   island = createIsland(); scene.add(island);
-  scene.add(createSeabed(islandHeight));
+  { const sb = createSeabed(islandHeight); scene.add(sb); for (const c of sb.children) if (c.isInstancedMesh) addCull(c, 520, new THREE.Vector3(0, 0, 0)); }
   grass = new GrassField(scene, islandHeight, grassDensity);
   // performance: only large things (trees, big rocks, buildings) cast shadows; vegetation is skipped in water passes
   vegSmall.length = 0; vegAll.length = 0;
@@ -199,6 +201,7 @@ async function boot() {
   const hl = model.userData.headlight; if (hl) { hl.decay = 2; hl.distance = 160; hl.angle = 0.42; hl.penumbra = 0.5; }
   UI.setLoading(0.9, 'Loading textures…'); await tick();
   try { await preloadTextures(); } catch (e) { console.warn('texture preload', e); }
+  bakeImpostors(renderer);   // billboard trees: bake once all textures are loaded
   // lamps reflected by the water
   port.lights.forEach((l) => lamps.push(l));
   if (island.userData.lampLight) lamps.push(island.userData.lampLight);
@@ -358,6 +361,8 @@ function loop() {
     UI.setCompass(Math.atan2(_camDir.x, -_camDir.z) * 180 / Math.PI, boat.heading);
     UI.setHelm(boat.rudder);
   }
+  updateLOD(camera);
+  updateVegetationLod(camera);
   hudT += dt;
   if (mode === 'play' && hudT > 0.1) {
     hudT = 0;

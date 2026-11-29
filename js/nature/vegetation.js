@@ -387,6 +387,12 @@ export function lodInstancesN(group, levels, list, dists, endDist = -1) {
   const sph = box.getBoundingSphere(new THREE.Sphere()); sph.radius += 25;
   const lv = levels.map((parts, i) => {
     const lo = i > 0 ? dists[i - 1] : -1, hi = i < dists.length ? dists[i] : endDist;
+    if (parts.billboard) {
+      const bb = makeBillboard(parts.src, lo, hi, list, sph);
+      group.add(bb);
+      const a = lo < 0 ? -1 : Math.max(0, lo - FADE_W - MARGIN), b = hi < 0 ? -1 : hi + FADE_W + MARGIN;
+      return { meshes: [bb], a2: a < 0 ? -1 : a * a, b2: b < 0 ? -1 : b * b };
+    }
     const meshes = parts.map((p) => {
       const im = new THREE.InstancedMesh(p.geo, lodFadeMaterial(p.mat, lo, hi), Math.max(1, list.length));
       im.count = 0; im.castShadow = p.cast !== false; im.receiveShadow = true;
@@ -438,4 +444,71 @@ export function updateVegetationLod(camera) {
   if (now - lastLod < 150) return;
   lastLod = now;
   for (const s of LODS) updateSet(s, camera.position.x, camera.position.z, false);
+}
+
+
+/* ---------------------------------------------------------------------
+   2D billboard impostors (farthest LOD): one camera-facing quad per tree.
+   The texture is baked once from the tree's far geometry (bakeImpostors).
+   --------------------------------------------------------------------- */
+const IMPOSTORS = [];
+function makeBillboard(src, lo, hi, list, sph) {
+  const box = new THREE.Box3();
+  for (const p of src) { p.geo.computeBoundingBox(); box.union(p.geo.boundingBox); }
+  const size = box.getSize(V3()), w = Math.max(size.x, size.z) * 1.02, h = size.y * 1.02;
+  const geo = new THREE.PlaneGeometry(w, h).translate(0, box.min.y + h / 2, 0);
+  const rt = new THREE.WebGLRenderTarget(128, 256, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter });
+  const base = new THREE.MeshStandardMaterial({ map: rt.texture, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.92, metalness: 0 });
+  base.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <defaultnormal_vertex>', `
+vec4 bbN = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+vec3 bbT = cameraPosition - bbN.xyz; bbT.y = 0.0; bbT = normalize(bbT + vec3(1e-4, 0.0, 0.0));
+vec3 transformedNormal = normalize(mat3(viewMatrix) * normalize(vec3(0.0, 0.85, 0.0) + bbT * 0.55));`)
+      .replace('#include <project_vertex>', `
+vec4 bbP = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+float bbSx = length(instanceMatrix[0].xyz), bbSy = length(instanceMatrix[1].xyz);
+vec3 bbC = cameraPosition - bbP.xyz; bbC.y = 0.0; bbC = normalize(bbC + vec3(1e-4, 0.0, 0.0));
+vec3 bbR = vec3(bbC.z, 0.0, -bbC.x);
+vec3 bbW = bbP.xyz + bbR * transformed.x * bbSx + vec3(0.0, transformed.y * bbSy, 0.0);
+vec4 mvPosition = viewMatrix * vec4(bbW, 1.0);
+gl_Position = projectionMatrix * mvPosition;`);
+  };
+  base.customProgramCacheKey = () => 'billboard';
+  const im = new THREE.InstancedMesh(geo, lodFadeMaterial(base, lo, hi), Math.max(1, list.length));
+  im.count = 0; im.castShadow = false; im.receiveShadow = false;
+  if (list.some((e) => e.c)) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, list.length) * 3).fill(1), 3);
+  im.boundingSphere = sph.clone();
+  IMPOSTORS.push({ src, rt, box, w, h });
+  return im;
+}
+
+/** Render every billboard texture once (albedo only, from the side). Call after the island is built. */
+export function bakeImpostors(renderer) {
+  const prevRT = renderer.getRenderTarget(), prevCol = new THREE.Color(), prevA = renderer.getClearAlpha();
+  renderer.getClearColor(prevCol);
+  const prevTM = renderer.toneMapping;
+  for (const it of IMPOSTORS) {
+    if (it.done) continue;
+    const scene = new THREE.Scene();
+    for (const p of it.src) {
+      const m = p.mat;
+      const bm = new THREE.MeshBasicMaterial({ map: m.map || null, alphaMap: m.alphaMap || null, color: m.color ? m.color.clone() : 0xffffff, alphaTest: m.alphaTest || 0.4,
+        transparent: false, side: THREE.DoubleSide, vertexColors: !!p.geo.attributes.color });
+      scene.add(new THREE.Mesh(p.geo, bm));
+    }
+    const cam = new THREE.OrthographicCamera(-it.w / 2, it.w / 2, it.box.min.y + it.h, it.box.min.y, 0.1, 200);
+    cam.position.set(0, 0, 60); cam.lookAt(0, 0, 0);
+    // average two views so the impostor isn't one-sided
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setRenderTarget(it.rt);
+    renderer.setClearColor(0x2c3a1c, 0);
+    renderer.clear();
+    renderer.render(scene, cam);
+    it.done = true;
+    scene.traverse((o) => { if (o.material && o.material.dispose) o.material.dispose(); });
+  }
+  renderer.toneMapping = prevTM;
+  renderer.setRenderTarget(prevRT);
+  renderer.setClearColor(prevCol, prevA);
 }

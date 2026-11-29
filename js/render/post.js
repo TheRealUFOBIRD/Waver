@@ -4,7 +4,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { BloomPass } from './bloom.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { TAARenderPass } from 'three/addons/postprocessing/TAARenderPass.js';
+import { TAAPass } from './taa.js';
 import { SSAOGIPass } from './ssao.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
@@ -41,8 +41,8 @@ export class Post {
     this.composer = new EffectComposer(renderer, rt);
     this.renderPass = new RenderPass(scene, camera);
     this.composer.addPass(this.renderPass);
-    this.taa = new TAARenderPass(scene, camera);
-    this.taa.unbiased = false; this.taa.sampleLevel = 1; this.taa.accumulate = false; this.taa.enabled = false;
+    this.taa = new TAAPass(camera);   // real temporal AA: 1 jittered render + depth-reprojected history
+    this.taa.enabled = false;
     this.composer.addPass(this.taa);
     this.ssao = new SSAOGIPass(camera);
     this.composer.addPass(this.ssao);
@@ -58,7 +58,7 @@ export class Post {
   setSize(w, h) { this.composer.setSize(w, h); this._fxaaRes(); }
   setAO(on) { this.ssao.aoEnabled = !!on; }
   _fxaaRes() { const pr = this.renderer.getPixelRatio(); this.fxaa.material.uniforms.resolution.value.set(1 / (innerWidth * pr), 1 / (innerHeight * pr)); }
-  setAA(mode) { this.fxaa.enabled = mode === 'fxaa'; this.taa.enabled = mode === 'taa'; this.renderPass.enabled = !this.taa.enabled; this.ssao.taaMode = this.taa.enabled; this._fxaaRes(); }
+  setAA(mode) { this.fxaa.enabled = mode === 'fxaa'; if (mode === 'taa' && !this.taa.enabled) this.taa.reset = true; this.taa.enabled = mode === 'taa'; this.renderPass.enabled = true; this.ssao.taaMode = false; this._fxaaRes(); }
   render(dt, exposure) {
     this.renderer.toneMappingExposure = exposure;
     // bloom runs on linear HDR before exposure: keep the threshold constant in display terms
@@ -66,6 +66,9 @@ export class Post {
     this.ssao.compMat.uniforms.uMaxLum.value = 14 / exposure;
     this.ssao.aoMat.uniforms.uGIClamp.value = 0.8 / exposure;
     this.final.uniforms.uTime.value += dt;
+    const rt = this.composer.renderTarget1;
+    if (this.taa.enabled) this.taa.jitter(rt.width, rt.height);
     this.composer.render(dt);
+    if (this.taa.enabled) this.taa.unjitter();
   }
 }

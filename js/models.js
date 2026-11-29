@@ -9,6 +9,7 @@ import * as Veg from './nature/vegetation.js';
 import { rockGeometry, RockMat } from './nature/rocks.js';
 import { MEADOW_GLSL } from './nature/meadow.js';
 import { buildPort } from './port/port.js';
+import { addLOD, addCull } from './lod.js';
 
 /* =====================================================================
    noise / helpers
@@ -668,8 +669,8 @@ function terrainMaterial() {
   });
 }
 
-function buildTerrain() {
-  const S = 560, N = 512, step = S / N, W = N + 1;
+function buildTerrain(N = 512) {
+  const S = 560, step = S / N, W = N + 1;
   const geo = new THREE.PlaneGeometry(S, S, N, N); geo.rotateX(-Math.PI / 2);
   const p = geo.attributes.position, n = p.count;
   const H = new Float32Array(n);
@@ -758,8 +759,9 @@ function populateIsland(g, R, mtx, avoid) {
     [{ geo: v.m.bark, mat: bark, tint: false }, { geo: v.m.leaves, mat: leafMat }],
     [{ geo: v.f.bark, mat: bark, tint: false, cast: false }, { geo: v.f.leaves, mat: leafMat, cast: false }],
   ];
-  conV.forEach((v, i) => Veg.lodInstancesN(g, lvls(v, fir), conL[i], [25, 70]));
-  brdV.forEach((v, i) => Veg.lodInstancesN(g, lvls(v, lvs), brdL[i], [25, 65]));
+  const withBB = (l) => [...l, { billboard: true, src: l[2] }];   // 4th level: camera-facing 2D impostor
+  conV.forEach((v, i) => Veg.lodInstancesN(g, withBB(lvls(v, fir)), conL[i], [25, 70, 300]));
+  brdV.forEach((v, i) => Veg.lodInstancesN(g, withBB(lvls(v, lvs)), brdL[i], [25, 65, 280]));
 
   // ---- shrubs (forest edges, meadows, cliff tops) and ferns (forest floor) ----
   const bushV = [Veg.buildBush(31, 22), Veg.buildBush(32, 16), Veg.buildBush(33, 12)], bushL = [[], [], []];
@@ -779,7 +781,7 @@ function populateIsland(g, R, mtx, avoid) {
       nf++;
     }
   }
-  bushV.forEach((geo, i) => g.add(instanced(geo, lvs, bushL[i])));
+  bushV.forEach((geo, i) => Veg.lodInstancesN(g, [[{ geo, mat: lvs }]], bushL[i], [], 190));
   fernV.forEach((geo, i) => Veg.lodInstances(g, [{ geo, mat: Veg.VegMat.fern(), cast: false }], [], fernL[i], 90));
 
   // ---- rocks ----
@@ -828,12 +830,22 @@ function populateIsland(g, R, mtx, avoid) {
     driftL[n % 3].push({ m: mtx(x, h - 0.08, z, (R() - 0.5) * 0.08, R() * 6.28, (R() - 0.5) * 0.08, sc, sc, sc) });
     n++;
   }
-  driftV.forEach((geo, i) => g.add(instanced(geo, Veg.VegMat.driftwood(), driftL[i])));
+  driftV.forEach((geo, i) => Veg.lodInstancesN(g, [[{ geo, mat: Veg.VegMat.driftwood() }]], driftL[i], [], 150));
 }
 
 export function createIsland() {
   const g = new THREE.Group(); g.name = 'island';
-  g.add(buildTerrain());
+  const terrainHi = buildTerrain(512);
+  const terrainMid = buildTerrain(200); terrainMid.name = 'terrainMid';
+  const terrainLo = buildTerrain(96); terrainLo.name = 'terrainLow';
+  // shadows come from a cheap invisible proxy (writes only into the shadow maps)
+  const shadowProxy = buildTerrain(160); shadowProxy.name = 'terrainShadow';
+  shadowProxy.material = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+  shadowProxy.castShadow = true; shadowProxy.receiveShadow = false;
+  for (const t of [terrainHi, terrainMid, terrainLo]) t.castShadow = false;
+  g.add(terrainHi, terrainMid, terrainLo, shadowProxy);
+  // whole-island terrain LOD (distance from the island centre)
+  addLOD(new THREE.Vector3(0, 0, 0), [{ object: terrainHi, max: 420 }, { object: terrainMid, max: 1000 }, { object: terrainLo, max: Infinity }]);
 
   // lighthouse spot (east rocky point)
   const la = -0.25; let lr = 120;
@@ -984,10 +996,27 @@ function hangingNet(w, h, seed) {
    ===================================================================== */
 export function createPort() {
   // the harbour village lives in js/port/port.js; shared helpers are passed in (no circular import)
-  return buildPort({
+  const port = buildPort({
     M, mk, Box, Cyl, segGeo, scaleUV, projUV, bake, rng, islandHeight, glassMat, lampGlass, lin, V3, patch, rockGeo,
     makeBarrel, makeCrate, ropeCoil, fishBoxes, lifeRing, hangingNet,
   });
+  // town LOD: small pieces (props, lamps, ropes, fenders, signs...) are hidden when the camera is far away
+  const g = port.group, sph = new THREE.Sphere(), center = new THREE.Vector3(0, 0, 130);
+  g.updateWorldMatrix(true, true);
+  for (const o of [...g.children]) {
+    if (o.isLight) continue;
+    let r = 0;
+    o.traverse((c) => {
+      if (!c.isMesh || !c.geometry) return;
+      if (!c.geometry.boundingSphere) c.geometry.computeBoundingSphere();
+      sph.copy(c.geometry.boundingSphere).applyMatrix4(c.matrixWorld);
+      if (c.isInstancedMesh) r = Math.max(r, 0.5);               // instanced props: small by definition
+      else r = Math.max(r, sph.radius);
+    });
+    if (r > 0 && r < 3.0) addCull(o, 280, center);
+    else if (r >= 3.0 && r < 9.0) addCull(o, 900, center);
+  }
+  return port;
 }
 
 /* =====================================================================

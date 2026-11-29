@@ -110,10 +110,10 @@ float wakeField(vec2 xz, out float fw) {
     float armR = 1.25 + age * 1.6, armW = 0.32 + age * 0.2;
     float grow = smoothstep(0.0, 0.8, age);            // waves build up behind the stern instead of popping in
     float arm = exp(-wkSq((d - armR) / armW)) * grow;
-    float rip = cos((d - armR) * 3.6) * exp(-wkSq((d - armR) / (armW * 3.0))) * grow;
+    float rip = cos((d - armR) * 2.2) * exp(-wkSq((d - armR) / (armW * 2.5))) * grow;
     fw = max(fw, (core * 0.9 + arm * 0.65) * decay);
-    float churn = core * (0.18 + 0.12 * sin(d * 9.0 + age * 7.0 + xz.x * 1.3));
-    h = max(h, (arm * 0.55 + rip * 0.22 + churn) * decay * 0.6);
+    float churn = core * (0.16 + 0.05 * sin(d * 3.0 + age * 1.5));
+    h = max(h, (arm * 0.5 + rip * 0.1 + churn) * decay * 0.5);
   }
   // bow wave hugging the hull (boat frame: lz forward, lx right)
   vec2 fwd = vec2(-sin(uBoat.z), -cos(uBoat.z));
@@ -247,10 +247,10 @@ float wakeField(vec2 xz, out float fw) {
     float armR = 1.25 + age * 1.6, armW = 0.32 + age * 0.2;
     float grow = smoothstep(0.0, 0.8, age);            // waves build up behind the stern instead of popping in
     float arm = exp(-wkSq((d - armR) / armW)) * grow;
-    float rip = cos((d - armR) * 3.6) * exp(-wkSq((d - armR) / (armW * 3.0))) * grow;
+    float rip = cos((d - armR) * 2.2) * exp(-wkSq((d - armR) / (armW * 2.5))) * grow;
     fw = max(fw, (core * 0.9 + arm * 0.65) * decay);
-    float churn = core * (0.18 + 0.12 * sin(d * 9.0 + age * 7.0 + xz.x * 1.3));
-    h = max(h, (arm * 0.55 + rip * 0.22 + churn) * decay * 0.6);
+    float churn = core * (0.16 + 0.05 * sin(d * 3.0 + age * 1.5));
+    h = max(h, (arm * 0.5 + rip * 0.1 + churn) * decay * 0.5);
   }
   // bow wave hugging the hull (boat frame: lz forward, lx right)
   vec2 fwd = vec2(-sin(uBoat.z), -cos(uBoat.z));
@@ -397,7 +397,7 @@ ${fftBlock}
       float hx = wakeField(xz + vec2(e, 0.0), fd0), hz = wakeField(xz + vec2(0.0, e), fd0);
       slope += vec2(hx - h0, hz - h0) / e;
       float dum = 0.0;
-      slope += detailLayer(xz, rot2(uWindDir, 1.3), 2.1, 0.5, 0.16, fp, dum) * wake;
+      slope += detailLayer(xz, rot2(uWindDir, 1.3), 2.1, 0.5, 0.07, fp, dum) * wake;
     }
   }
   if (uRain > 0.01) slope += rainRipple(xz) * 0.2 * uRain * (1.0 - smoothstep(15.0, 55.0, dist));
