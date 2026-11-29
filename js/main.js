@@ -10,7 +10,7 @@ import { Clouds } from './render/clouds.js';
 import { Post } from './render/post.js';
 
 // ---------- quality ----------
-let settings = { aa: 'fxaa' };
+let settings = { aa: 'fxaa', ao: true };
 const QUALITY = [
   { cloudScale: 0.3, steps: 36, lsteps: 4, refl: false, reflScale: 0.35, msaa: 0 },
   { cloudScale: 0.4, steps: 48, lsteps: 5, refl: true, reflScale: 0.35, msaa: 2 },
@@ -138,7 +138,7 @@ const tick = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 
 async function boot() {
   UI.init({
     weathers: Object.keys(PRESETS),
-    onSettings(s) { settings = s; if (post) post.setAA(s.aa); },
+    onSettings(s) { settings = s; if (post) { post.setAA(s.aa); post.setAO(s.ao !== false); } },
     onPlay() {
       mode = 'play'; UI.hideMenu(); UI.showHUD();
       cam.target.copy(boat.pos); cam.yaw = boat.yaw;
@@ -156,7 +156,7 @@ async function boot() {
   clouds = new Clouds(renderer, sky.shared);
   sky.attachClouds(clouds);
   post = new Post(renderer, scene, camera, { msaa: QUALITY[qLevel].msaa });
-  post.setAA(settings.aa);
+  post.setAA(settings.aa); post.setAO(settings.ao !== false);
   UI.setLoading(0.15, 'Shaping the island…'); await tick();
   island = createIsland(); scene.add(island);
   UI.setLoading(0.45, 'Building the harbour…'); await tick();
@@ -248,6 +248,22 @@ function updateCamera(dt) {
   camera.lookAt(cam.target);
 }
 
+// rain makes surfaces darker and glossier
+let wetness = 0, wetApplied = -1;
+function applyWetness(dt, rain) {
+  wetness += (THREE.MathUtils.clamp(rain * 1.4, 0, 1) - wetness) * Math.min(1, dt * 0.15);
+  if (Math.abs(wetness - wetApplied) < 0.02) return;
+  wetApplied = wetness;
+  scene.traverse((o) => {
+    const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const mt of mats) {
+      if (!mt.isMeshStandardMaterial || mt.transmission > 0 || mt.transparent) continue;
+      const b = mt.userData.dry || (mt.userData.dry = { r: mt.roughness, c: mt.color.clone() });
+      mt.roughness = b.r * (1 - 0.6 * wetness) + 0.04 * wetness;
+      mt.color.copy(b.c).multiplyScalar(1 - 0.28 * wetness);
+    }
+  });
+}
 let hudT = 0, perfT = 0, perfN = 0, perfSum = 0, sweepT = 0;
 function loop() {
   requestAnimationFrame(loop);
@@ -283,6 +299,7 @@ function loop() {
 
   // safety net: register any new materials for cascaded shadows
   if ((sweepT += dt) > 2) { sweepT = 0; sky.setupMaterials(scene); }
+  applyWetness(dt, weather.state.rain || 0);
 
   hudT += dt;
   if (mode === 'play' && hudT > 0.1) {
@@ -298,6 +315,7 @@ function loop() {
   renderer.shadowMap.needsUpdate = true;
   const reflDone = ocean.renderReflection(renderer, scene, camera, [ocean.mesh, sky.dome, weather.bolt, ...weather.meshes]);
   if (reflDone) renderer.shadowMap.needsUpdate = false;
+  { const sunUp = THREE.MathUtils.smoothstep(sky.sunDir.y, -0.02, 0.08); post.ssao.setSun(sky.sunDir, sky.sunIrr, 0.22 * sunUp * (1 - Math.min(1, weather.state.overcast || 0))); }
   post.render(dt, sky.exposure);
 
   // adaptive quality (only when not forced via ?quality=)
