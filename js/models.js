@@ -5,6 +5,10 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import {
   tex, pbr, textureArrayUniforms, needleTexture, leafTexture, grassTexture, netTexture, ropeTexture,
   preloadTextures as waitTextures, parallax } from './textures.js';
+import * as Veg from './nature/vegetation.js';
+import { rockGeometry, RockMat } from './nature/rocks.js';
+import { MEADOW_GLSL } from './nature/meadow.js';
+import { buildPort } from './port/port.js';
 
 /* =====================================================================
    noise / helpers
@@ -65,22 +69,71 @@ const lin = (r, g, b) => new THREE.Color(r, g, b); // linear colour (may exceed 
 /* =====================================================================
    terrain height (analytic — shared with ocean depth + boat collision)
    ===================================================================== */
+/** 0 = sheltered sandy coast .. 1 = exposed rocky cliff coast (depends on direction from the island centre). */
+function coastExposure(x, z) {
+  const a = Math.atan2(z, x), ca = Math.cos(a), sa = Math.sin(a);
+  let e = sstep(-0.25, 0.4, -sa * 0.8 + ca * 0.12 + fbm(ca * 2.2 + 9, sa * 2.2 + 9, 2, 13) * 0.7);
+  e *= 1 - sstep(95, 70, Math.abs(x)) * sstep(20, 60, z);      // harbour side stays sheltered
+  return e;
+}
+const SEA_STACKS = [[-112, -158, 8, 15], [-128, -150, 4.5, 9], [158, -112, 7, 12], [-196, 18, 6, 7], [118, 150, 5, 6]];
 export function islandHeight(x, z) {
-  const r = Math.hypot(x, z), a = Math.atan2(z, x);
-  const cn = fbm(Math.cos(a) * 1.6 + 5, Math.sin(a) * 1.6 + 5, 3, 11);
-  const R = 170 + cn * 34;
+  const r = Math.hypot(x, z), a = Math.atan2(z, x), ca = Math.cos(a), sa = Math.sin(a);
+  const cn = fbm(ca * 1.6 + 5, sa * 1.6 + 5, 3, 11);
+  const cv = fbm(ca * 5.2 + 2.3, sa * 5.2 - 1.7, 2, 14);
+  const ex = coastExposure(x, z);
+  const cw = fbm(ca * 11 + 4.1, sa * 11 - 3.3, 2, 15);
+  // bays: angular dents (west sandy bay, north-east cove), headland bulges
+  const bay = (ac, w, d) => { let da = Math.abs(a - ac); if (da > Math.PI) da = 2 * Math.PI - da; return d * Math.exp(-(da * da) / (2 * w * w)); };
+  const R = 168 + cn * 38 + cv * (12 + 8 * ex) + cw * 5 * ex - bay(3.05, 0.13, 34) - bay(-0.95, 0.09, 26) - bay(2.2, 0.07, 18) + bay(-0.25, 0.08, 16) + bay(0.95, 0.1, 14);
   const t = r / R;
-  let h = -25 + 29.5 * sstep(1.5, 0.8, t);
-  const land = sstep(1.02, 0.72, t);
-  h += land * (fbm(x * 0.012 + 3, z * 0.012 - 7, 4, 23) * 0.5 + 0.5) * 13;
-  const dx = x - 12, dz = z + 45, mnt = Math.exp(-(dx * dx + dz * dz) / (2 * 52 * 52));
-  h += land * mnt * (38 + Math.abs(fbm(x * 0.035, z * 0.035, 3, 31)) * 9);
-  h += fbm(x * 0.07, z * 0.07, 2, 41) * 1.1;
+  const land = sstep(1.02, 0.7, t);
+  const hills = (fbm(x * 0.012 + 3, z * 0.012 - 7, 4, 23) * 0.5 + 0.5) * 12;
+  // sheltered profile: long gentle beach
+  const hb = -25 + 29.5 * sstep(1.5, 0.8, t) + land * hills;
+  // exposed profile: plateau ending in a sea cliff
+  const jag = fbm(x * 0.07, z * 0.07, 3, 52) * 0.02;
+  const edge = sstep(1.035, 0.97, t + jag);
+  const top = 6 + (fbm(x * 0.025 + 1, z * 0.025, 2, 51) * 0.5 + 0.5) * 9;
+  const hc = -8 - 15 * sstep(1.04, 1.45, t) + (top + 8) * edge + land * hills * 0.7;
+  let h = hb + (hc - hb) * ex;
+  // stepped ledges on the cliff faces
+  const band = ex * edge * (1 - edge) * 4;
+  if (band > 0.02) {
+    const k = 2.4, q = h / k, fq = q - Math.floor(q);
+    h += ((Math.floor(q) + sstep(0.3, 0.7, fq)) * k - h) * band * 0.65;
+  }
+  // central ridge (NW -> SE) with a craggy summit
+  const px = -72, pz = -8, qx = 52, qz = -82, sx = qx - px, sz = qz - pz;
+  const u = clamp(((x - px) * sx + (z - pz) * sz) / (sx * sx + sz * sz), 0, 1);
+  const dx = x - (px + u * sx), dz = z - (pz + u * sz), d2 = dx * dx + dz * dz;
+  const rw = 38 + fbm(u * 4, 0.5, 2, 61) * 10;
+  const ridge = Math.exp(-d2 / (2 * rw * rw)) * (8 + 17 * Math.pow(Math.sin(Math.PI * u), 0.8));
+  const pkx = x - 10, pkz = z + 44, peak = Math.exp(-(pkx * pkx + pkz * pkz) / (2 * 30 * 30)) * 11;
+  const m = ridge + peak;
+  const crag = Math.pow(1 - Math.abs(fbm(x * 0.03 + 4, z * 0.03 - 2, 4, 31)), 3) + Math.pow(1 - Math.abs(fbm(x * 0.09 - 3, z * 0.09 + 5, 2, 32)), 3) * 0.35;
+  const mk = sstep(10, 26, m);
+  h += land * (m + crag * 9 * mk);
+  // rocky ledges on the upper ridge
+  if (mk > 0.01) { const k = 3.4, q = h / k, fq = q - Math.floor(q); h += ((Math.floor(q) + sstep(0.35, 0.65, fq)) * k - h) * mk * 0.55 * land; }
+  h += fbm(x * 0.07, z * 0.07, 2, 41) * 1.1 + fbm(x * 0.25, z * 0.25, 2, 42) * 0.35 * ex;
+  // sea stacks / islets
+  for (const [kx, kz, kr, kh] of SEA_STACKS) {
+    const dd = Math.hypot(x - kx, z - kz);
+    if (dd > kr * 2.4) continue;
+    const nn = fbm(x * 0.2, z * 0.2, 2, 71) * kr * 0.25;
+    const hs = -14 + (kh + 14) * sstep(kr * 1.25, kr * 0.55, dd + nn) + fbm(x * 0.3, z * 0.3, 2, 72) * 1.2;
+    h = Math.max(h, hs);
+  }
+  // valley behind the port (gentle rise instead of a wall)
+  const vm = sstep(64, 30, Math.abs(x)) * sstep(25, 86, z);
+  h += (Math.min(h, 2 + Math.max(0, 93 - z) * 0.17) - h) * vm;
   // port flat
-  const pm = sstep(45, 32, Math.abs(x)) * sstep(80, 93, z);
+  const pm = sstep(48, 32, Math.abs(x)) * sstep(80, 93, z) * sstep(160, 140, z);
   h += (2 - h) * pm;
-  // south cove
-  const cm = sstep(64, 40, Math.abs(x)) * sstep(116, 131, z);
+  // south cove (widens toward the open sea)
+  const cw2 = 38 + Math.max(0, z - 120) * 0.25 + fbm(z * 0.04, 3.3, 2, 17) * 6;
+  const cm = sstep(cw2 + 22, cw2, Math.abs(x)) * sstep(116, 131, z);
   const target = -6.5 - sstep(131, 200, z) * 9;
   h += (Math.min(h, target) - h) * cm;
   return Math.max(-25, h);
@@ -89,31 +142,47 @@ const slopeAt = (x, z) => Math.hypot(islandHeight(x + 1, z) - islandHeight(x - 1
 
 /** Grass blade density 0..1 at (x,z) for the GPU grass field. */
 export function grassDensity(x, z, h = islandHeight(x, z)) {
-  if (h < 2.0 || h > 44) return 0;
+  if (h < 2.0 || h > 52) return 0;
   const sl = slopeAt(x, z);
   const w = layerWeights(x, z, h, sl);
-  let d = w[1] * 1.0 + w[2] * 0.45 + w[0] * 0.05;
-  d *= 1 - sstep(0.45, 0.7, sl);
+  let d = w[1] * 1.0 + w[2] * 0.12 + w[0] * 0.05 + w[4] * 0.1;
+  d *= 1 - sstep(0.5, 0.8, sl);
   d *= sstep(2.0, 3.2, h);
   if (Math.abs(x) < 32 && z > 92 && z < 128) d *= 0.15;  // trampled port strip
   if (Math.abs(x) < 3.5 && z > 110) d = 0;               // pier
   return clamp(d, 0, 1);
 }
 
-/** Terrain layer weights [sand, grass, forest, rock] (shared by splat map + vegetation placement). */
+/** Forest density field 0..1 (clustered stands, thinning toward meadows). */
+function forestField(x, z) {
+  return fbm(x * 0.016, z * 0.016, 3, 99) + 0.1 + fbm(x * 0.06, z * 0.06, 2, 98) * 0.12;
+}
+
+/**
+ * Terrain layer weights [sand, meadow, forest floor, cliff rock, shore pebbles, crag rock]
+ * (shared by the splat map, grass density and vegetation placement).
+ */
 function layerWeights(x, z, h, sl) {
   const n1 = fbm(x * 0.05, z * 0.05, 2, 77), n2 = fbm(x * 0.21, z * 0.21, 2, 78);
-  const beachTop = 2.3 + n1 * 0.9 + n2 * 0.25;
+  const ex = coastExposure(x, z);
+  const beachTop = 2.4 + n1 * 0.9 + n2 * 0.25 - ex * 1.4;
   let sand = sstep(beachTop + 0.7, beachTop - 0.2, h);
-  const port = sstep(48, 34, Math.abs(x)) * sstep(78, 92, z) * sstep(1.5, 1.9, h);
+  const port = sstep(48, 34, Math.abs(x)) * sstep(78, 92, z) * sstep(1.5, 1.9, h) * sstep(150, 135, z);
   sand = Math.max(sand * (1 - port), port * (0.45 + n2 * 0.3));
-  const forestMask = sstep(-0.18, 0.22, fbm(x * 0.018, z * 0.018, 2, 99)) * sstep(4.5, 8, h) * (1 - sstep(36, 46, h)) * (1 - port);
+  const forestMask = sstep(-0.2, 0.15, forestField(x, z)) * sstep(3.8, 6.5, h) * (1 - sstep(40, 50, h + n1 * 4)) * (1 - port);
   let grass = 1 - sand;
   const forest = grass * forestMask;
   grass *= 1 - forestMask;
-  const rock = clamp(Math.max(sstep(0.5, 0.95, sl + n2 * 0.08), sstep(40, 50, h + n1 * 4)), 0, 1);
-  const k = 1 - rock;
-  return [sand * k, grass * k, forest * k, rock];
+  // shore pebbles: band around the waterline (more on exposed coasts), plus underwater rubble patches
+  const pebN = fbm(x * 0.06 + 5, z * 0.06 - 3, 2, 79);
+  let peb = sstep(-2.2, -0.5, h) * sstep(1.5 + n2 * 0.5 + ex * 1.2, 0.5, h) * clamp(0.2 + ex * 0.9 + pebN * 0.9, 0, 1);
+  peb = Math.max(peb, sstep(0.15, 0.45, pebN) * sstep(-0.5, -2.0, h) * 0.85) * (1 - port);
+  // rock: cliff faces on steep slopes; crag: summit + rocky outcrops in the meadows
+  const rock = clamp(sstep(0.55, 0.95, sl + n2 * 0.1), 0, 1);
+  const outc = sstep(0.5, 0.72, fbm(x * 0.03 + 11, z * 0.03 + 7, 3, 81)) * sstep(5, 9, h) * sstep(0.12, 0.3, sl + n2 * 0.1);
+  const crag = clamp(Math.max(sstep(40, 50, h + n1 * 5) * sstep(0.1, 0.35, sl + n2 * 0.15), outc) * (1 - rock), 0, 1);
+  const kb = (1 - peb) * (1 - rock - crag), kp = peb * (1 - rock - crag);
+  return [sand * kb, grass * kb, forest * kb, rock, kp, crag];
 }
 
 /* =====================================================================
@@ -477,8 +546,8 @@ let terrainArrays = null;
 function terrainUniforms() {
   if (!terrainArrays) {
     terrainArrays = textureArrayUniforms(
-      ['coast_sand_01', 'grass_ground', 'forest_leaves_02', 'rock_boulder_dry'],
-      [[150, 135, 110], [85, 90, 55], [70, 58, 40], [120, 118, 112]]);
+      ['coast_sand_01', 'leafy_grass', 'forest_leaves_02', 'cliff_side', 'coast_sand_rocks_02', 'rock_face_03'],
+      [[150, 135, 110], [60, 80, 35], [60, 50, 35], [90, 88, 84], [90, 85, 70], [100, 98, 94]]);
   }
   return terrainArrays;
 }
@@ -486,14 +555,21 @@ function terrainUniforms() {
 function terrainMaterial() {
   const arr = terrainUniforms();
   const m = std({ color: 0xffffff, roughness: 1, metalness: 0 });
-  return patch(m, 'terrain', {
-    uniforms: { tAlb: arr.albedo, tNor: arr.normal, uTile: { value: new THREE.Vector4(4.5, 4.0, 3.5, 7.0) } },
-    vertPars: 'attribute vec4 splat; varying vec4 vSplat; varying vec3 vWP; varying vec3 vWN;',
-    vertMain: 'vSplat = splat;\n' + WORLD_VARY_VERT,
+  return patch(m, 'terrain6', {
+    uniforms: { tAlb: arr.albedo, tNor: arr.normal },
+    vertPars: 'attribute vec4 splat; attribute vec2 splat2; varying vec4 vSplat; varying vec2 vSplat2; varying vec3 vWP; varying vec3 vWN;',
+    vertMain: 'vSplat = splat; vSplat2 = splat2;\n' + WORLD_VARY_VERT,
     fragPars: /* glsl */`
       precision highp sampler2DArray;
-      uniform sampler2DArray tAlb; uniform sampler2DArray tNor; uniform vec4 uTile;
-      varying vec4 vSplat; varying vec3 vWP; varying vec3 vWN;
+      uniform sampler2DArray tAlb; uniform sampler2DArray tNor;
+      varying vec4 vSplat; varying vec2 vSplat2; varying vec3 vWP; varying vec3 vWN;
+      ${MEADOW_GLSL}
+      float tLum(vec4 c) { return dot(c.rgb, vec3(0.3, 0.59, 0.11)); }
+      vec3 tTriA(float L, vec3 P, vec3 N, float sc) {
+        vec3 w = pow(abs(N), vec3(4.0)); w /= dot(w, vec3(1.0));
+        vec3 p = P / sc;
+        return texture(tAlb, vec3(p.zy, L)).rgb * w.x + texture(tAlb, vec3(p.xz, L)).rgb * w.y + texture(tAlb, vec3(p.xy, L)).rgb * w.z;
+      }
       void tPlanar(float L, vec2 xz, float sc, float mv, vec3 N, out vec4 a, out vec3 nW) {
         float ang = 1.9 + L * 1.3;
         vec2 uv1 = xz / sc, uv2 = wRot(xz, ang) / (sc * 1.7) + vec2(0.37, 0.71);
@@ -518,40 +594,73 @@ function terrainMaterial() {
     afterMap: /* glsl */`
       vec3 tN0 = normalize(vWN);
       vec2 txz = vWP.xz;
+      float tD = length(vWP - cameraPosition);
       float tmv = smoothstep(0.25, 0.75, wFbm(txz * 0.035));
-      vec4 tA0 = vec4(0.0), tA1 = vec4(0.0), tA2 = vec4(0.0), tA3 = vec4(0.0);
-      vec3 tN_0 = tN0, tN_1 = tN0, tN_2 = tN0, tN_3 = tN0;
-      vec4 tSw = vSplat;
-      if (tSw.x > 0.004) { tPlanar(0.0, txz, uTile.x, tmv, tN0, tA0, tN_0); tA0.rgb *= 0.8; }
-      if (tSw.y > 0.004) { tPlanar(1.0, txz, uTile.y, tmv, tN0, tA1, tN_1); float gl = dot(tA1.rgb, vec3(0.3, 0.59, 0.11)); tA1.rgb = mix(tA1.rgb, gl * vec3(0.55, 0.95, 0.38), 0.75) * 0.85; }
-      if (tSw.z > 0.004) { tPlanar(2.0, txz, uTile.z, tmv, tN0, tA2, tN_2); float fl = dot(tA2.rgb, vec3(0.3, 0.59, 0.11)); tA2.rgb = mix(tA2.rgb * vec3(0.6, 0.72, 0.45), fl * vec3(0.32, 0.5, 0.2), 0.6); }
-      if (tSw.w > 0.004) { tTri(3.0, vWP, tN0, uTile.w, tA3, tN_3); tA3.rgb *= vec3(0.5, 0.5, 0.48); }
+      vec4 tA0 = vec4(0.0), tA1 = vec4(0.0), tA2 = vec4(0.0), tA3 = vec4(0.0), tA4 = vec4(0.0), tA5 = vec4(0.0);
+      vec3 tN_0 = tN0, tN_1 = tN0, tN_2 = tN0, tN_3 = tN0, tN_4 = tN0, tN_5 = tN0;
+      vec4 tSw = vSplat; vec2 tSw2 = vSplat2;
+      vec3 tMd = meadowTint(txz);
+      // 0 sand
+      if (tSw.x > 0.004) { tPlanar(0.0, txz, 4.5, tmv, tN0, tA0, tN_0); tA0.rgb *= vec3(0.86, 0.82, 0.76); }
+      // 1 meadow soil/grass (photo detail, recoloured to the shared meadow tint)
+      if (tSw.y > 0.004) { tPlanar(1.0, txz, 3.2, tmv, tN0, tA1, tN_1);
+        float gl = tLum(tA1);
+        tA1.rgb = mix(tA1.rgb * vec3(0.62, 0.8, 0.42), tMd * (gl / 0.1) * 0.75, 0.6); }
+      // 2 forest floor: dark needle litter with moss patches
+      if (tSw.z > 0.004) { tPlanar(2.0, txz, 3.5, tmv, tN0, tA2, tN_2);
+        float fl = tLum(tA2);
+        float mossP = smoothstep(0.42, 0.68, wFbm(txz * 0.11 + 4.0));
+        tA2.rgb = mix(tA2.rgb * vec3(0.5, 0.45, 0.36), vec3(0.03, 0.06, 0.014) * (0.5 + fl * 5.0), mossP * 0.7); }
+      // 3 layered cliff rock (triplanar, detail + macro, desaturated cool grey, sediment strata)
+      if (tSw.w > 0.004) { tTri(3.0, vWP, tN0, 8.0, tA3, tN_3);
+        tA3.rgb = mix(tA3.rgb, tTriA(3.0, vWP + 31.0, tN0, 34.0), 0.35);
+        float l3 = tLum(tA3);
+        tA3.rgb = mix(vec3(l3), tA3.rgb, 0.18) * vec3(0.6, 0.61, 0.62);
+        float st = wNoise(vec2(vWP.y * 1.1, (vWP.x + vWP.z) * 0.025)) * 0.6 + wNoise(vec2(vWP.y * 3.7, vWP.x * 0.08)) * 0.4;
+        tA3.rgb *= 0.72 + 0.56 * st; }
+      // 4 shore pebbles
+      if (tSw2.x > 0.004) { tPlanar(4.0, txz, 3.0, tmv, tN0, tA4, tN_4); tA4.rgb *= 0.85; }
+      // 5 crag rock (granite-like, triplanar)
+      if (tSw2.y > 0.004) { tTri(5.0, vWP, tN0, 6.0, tA5, tN_5);
+        tA5.rgb = mix(tA5.rgb, tTriA(5.0, vWP + 17.0, tN0, 27.0), 0.3);
+        float l5 = tLum(tA5); tA5.rgb = mix(vec3(l5), tA5.rgb, 0.22) * vec3(0.66, 0.67, 0.68); }
       // height-aware blend (albedo luminance as height proxy)
-      vec4 tH = vec4(dot(tA0.rgb, vec3(0.33)), dot(tA1.rgb, vec3(0.33)), dot(tA2.rgb, vec3(0.33)), dot(tA3.rgb, vec3(0.33))) * 2.5;
-      vec4 tHb = tSw + tH * 0.45 * step(0.004, tSw);
-      float tMx = max(max(tHb.x, tHb.y), max(tHb.z, tHb.w)) - 0.22;
-      vec4 tWt = max(tHb - tMx, 0.0) * step(0.004, tSw);
-      tWt /= max(dot(tWt, vec4(1.0)), 1e-4);
-      vec4 tAlbR = tA0 * tWt.x + tA1 * tWt.y + tA2 * tWt.z + tA3 * tWt.w;
-      vec3 tNW = normalize(tN_0 * tWt.x + tN_1 * tWt.y + tN_2 * tWt.z + tN_3 * tWt.w);
+      vec4 tH = vec4(tLum(tA0), tLum(tA1), tLum(tA2), tLum(tA3)) * 2.5; vec2 tH2 = vec2(tLum(tA4), tLum(tA5)) * 2.5;
+      vec4 tHb = tSw + tH * 0.45 * step(0.004, tSw); vec2 tHb2 = tSw2 + tH2 * 0.45 * step(0.004, tSw2);
+      float tMx = max(max(max(tHb.x, tHb.y), max(tHb.z, tHb.w)), max(tHb2.x, tHb2.y)) - 0.22;
+      vec4 tWt = max(tHb - tMx, 0.0) * step(0.004, tSw); vec2 tWt2 = max(tHb2 - tMx, 0.0) * step(0.004, tSw2);
+      float tSum = max(dot(tWt, vec4(1.0)) + tWt2.x + tWt2.y, 1e-4); tWt /= tSum; tWt2 /= tSum;
+      vec4 tAlbR = tA0 * tWt.x + tA1 * tWt.y + tA2 * tWt.z + tA3 * tWt.w + tA4 * tWt2.x + tA5 * tWt2.y;
+      vec3 tNW = normalize(tN_0 * tWt.x + tN_1 * tWt.y + tN_2 * tWt.z + tN_3 * tWt.w + tN_4 * tWt2.x + tN_5 * tWt2.y);
+      // moss / grass tufts on flat-ish rock tops (not near the water)
+      float tRockW = tWt.w + tWt2.y;
+      float tMossM = smoothstep(0.6, 0.88, tNW.y + (wFbm(txz * 0.5) - 0.5) * 0.6) * tRockW * smoothstep(2.0, 4.0, vWP.y);
+      tAlbR.rgb = mix(tAlbR.rgb, mix(vec3(0.028, 0.05, 0.012), vec3(0.075, 0.1, 0.025), wNoise(txz * 2.5)), tMossM * 0.85);
       // macro variation (breaks up repetition at distance)
-      float tMac = wFbm(txz * 0.011);
-      tAlbR.rgb *= 0.78 + 0.44 * tMac;
-      tAlbR.rgb = mix(tAlbR.rgb, tAlbR.rgb * vec3(0.8, 1.05, 0.75), (wFbm(txz * 0.02 + 9.0) - 0.4) * tWt.y);
-      // lush meadow tone matching the GPU grass blades (reads as grass from far away)
-      {
-        float gN = wFbm(txz * 0.08) * 0.6 + wNoise(txz * 0.9) * 0.4;
-        vec3 meadow = mix(vec3(0.045, 0.10, 0.025), vec3(0.10, 0.19, 0.045), gN);
-        float gD = length(vWP - cameraPosition);
-        float gW = (tWt.y + tWt.z * 0.45) * mix(0.55, 0.92, smoothstep(15.0, 120.0, gD));
-        tAlbR.rgb = mix(tAlbR.rgb, meadow, clamp(gW, 0.0, 1.0));
-      }
+      tAlbR.rgb *= 0.82 + 0.36 * wFbm(txz * 0.009);
+      // meadow converges to the shared meadow tint (= GPU grass blade colour); soil shows near the camera
+      float tFar = smoothstep(12.0, 160.0, tD);
+      tAlbR.rgb = mix(tAlbR.rgb, tMd * mix(0.72, 1.0, tFar), clamp(tWt.y * mix(0.45, 0.95, tFar), 0.0, 1.0));
+      // forest floor from afar: dark under-canopy tone
+      tAlbR.rgb = mix(tAlbR.rgb, vec3(0.025, 0.04, 0.016), tWt.z * smoothstep(60.0, 300.0, tD) * 0.6);
       // wet sand / shoreline
-      float tWetTop = 1.15 + (wFbm(txz * 0.15) - 0.5) * 0.7;
+      float tWetTop = 1.2 + (wFbm(txz * 0.15) - 0.5) * 0.7;
       float tWet = 1.0 - smoothstep(tWetTop - 0.9, tWetTop, vWP.y);
-      tAlbR.rgb *= mix(1.0, 0.52, tWet);
-      float tRough = mix(tAlbR.a, 0.2, tWet * smoothstep(-1.5, 0.3, vWP.y));
-      tNW = normalize(mix(tNW, tN0, tWet * 0.55));
+      tAlbR.rgb *= mix(1.0, 0.5, tWet);
+      float tRough = mix(mix(tAlbR.a, 0.95, tMossM), 0.18, tWet * smoothstep(-1.5, 0.3, vWP.y));
+      tNW = normalize(mix(tNW, tN0, tWet * 0.5));
+      // underwater: wave ripples in the sand, dark weed patches
+      float tUw = 1.0 - smoothstep(-0.8, 0.1, vWP.y);
+      if (tUw > 0.0) {
+        float ra = 0.7 + (wNoise(txz * 0.015) - 0.5) * 1.4; vec2 rd = vec2(cos(ra), sin(ra));
+        float rph = dot(txz, rd) * 2.4 + wNoise(txz * 0.3) * 3.0;
+        float weed = smoothstep(0.62, 0.78, wFbm(txz * 0.03 + 3.1)) * smoothstep(-1.5, -3.0, vWP.y) * (tWt.x + tWt2.x * 0.5);
+        vec2 rg = rd * (cos(rph) + 0.35 * cos(rph * 2.0 + 1.0)) * 0.09 * tUw * tWt.x * (1.0 - weed);
+        tNW = normalize(tNW - vec3(rg.x, 0.0, rg.y));
+        tAlbR.rgb = mix(tAlbR.rgb, vec3(0.04, 0.06, 0.02) * (0.6 + 0.8 * wNoise(txz * 1.7)), weed * 0.8);
+      }
+      // far away: soften normal detail (no shimmer)
+      tNW = normalize(mix(tNW, tN0, smoothstep(120.0, 450.0, tD) * 0.5));
       diffuseColor.rgb *= tAlbR.rgb;`,
     afterRough: 'roughnessFactor = tRough;',
     afterMetal: 'metalnessFactor = 0.0;',
@@ -565,7 +674,7 @@ function buildTerrain() {
   const p = geo.attributes.position, n = p.count;
   const H = new Float32Array(n);
   for (let i = 0; i < n; i++) H[i] = islandHeight(p.getX(i), p.getZ(i));
-  const nor = new Float32Array(n * 3), spl = new Float32Array(n * 4);
+  const nor = new Float32Array(n * 3), spl = new Float32Array(n * 4), spl2 = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) {
     const ix = i % W, iz = (i / W) | 0;
     const hL = H[iz * W + Math.max(0, ix - 1)], hR = H[iz * W + Math.min(N, ix + 1)];
@@ -575,10 +684,12 @@ function buildTerrain() {
     nor[i * 3] = -gx * il; nor[i * 3 + 1] = il; nor[i * 3 + 2] = -gz * il;
     p.setY(i, H[i]);
     const w = layerWeights(p.getX(i), p.getZ(i), H[i], Math.hypot(gx, gz));
-    spl.set(w, i * 4);
+    spl[i * 4] = w[0]; spl[i * 4 + 1] = w[1]; spl[i * 4 + 2] = w[2]; spl[i * 4 + 3] = w[3];
+    spl2[i * 2] = w[4]; spl2[i * 2 + 1] = w[5];
   }
   geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
   geo.setAttribute('splat', new THREE.BufferAttribute(spl, 4));
+  geo.setAttribute('splat2', new THREE.BufferAttribute(spl2, 2));
   geo.deleteAttribute('uv');
   const idx = geo.index.array, keep = [];
   for (let t = 0; t < idx.length; t += 3) {
@@ -603,6 +714,119 @@ function instanced(geo, mat, list, cast = true) {
   return im;
 }
 
+/** Vegetation, rocks, stones and driftwood (instanced; trees use distance LOD). */
+function populateIsland(g, R, mtx, avoid) {
+  const terrain = g.getObjectByName('terrain');
+  if (terrain) terrain.onBeforeRender = (r, s, cam) => Veg.updateVegetationLod(cam);
+  const tint = (base, gr = 1, b = 0.75) => new THREE.Color(base * 0.86, base * gr, base * b);
+  const site = (x, z) => { const h = islandHeight(x, z), sl = slopeAt(x, z); return { h, sl, w: layerWeights(x, z, h, sl) }; };
+
+  // ---- conifer forest (jittered grid, clustered by the forest field) ----
+  const CON = [[11, 19], [12, 16], [13, 13.5], [14, 10], [15, 6.5]];   // seed, height
+  const conV = CON.map(([sd, H]) => ({ n: Veg.buildConifer(sd, H, 0), f: Veg.buildConifer(sd, H, 1) }));
+  const conL = CON.map(() => []);
+  const brdV = [[21, 11], [22, 9], [23, 7]].map(([sd, H]) => ({ n: Veg.buildBroadleaf(sd, H, 0), f: Veg.buildBroadleaf(sd, H, 1) }));
+  const brdL = brdV.map(() => []);
+  const SP = 3.5;
+  for (let gx = -235; gx < 235; gx += SP) for (let gz = -235; gz < 235; gz += SP) {
+    const x = gx + (R() - 0.5) * SP * 0.95, z = gz + (R() - 0.5) * SP * 0.95;
+    const h = islandHeight(x, z);
+    if (h < 3.2 || h > 50 || avoid(x, z)) { R(); continue; }
+    const sl = slopeAt(x, z);
+    if (sl > 0.7) continue;
+    const w = layerWeights(x, z, h, sl);
+    const ff = forestField(x, z);
+    const pCon = w[2] * 0.92 + w[1] * 0.025 + w[5] * 0.12 + w[3] * 0.05;
+    const edge = w[2] > 0.08 && w[2] < 0.75 ? 1 : 0;
+    const pBrd = (edge * 0.16 + w[1] * 0.012) * (h < 26 ? 1 : 0.2);
+    const r = R();
+    if (r < pCon) {
+      // size class: tall in the forest core, small at edges / exposed heights
+      const core = clamp((ff + 0.1) * 2.2, 0, 1) * (1 - sstep(30, 48, h)) * (1 - sstep(0.4, 0.7, sl));
+      const k = R() < 0.12 ? 4 : clamp(Math.floor((1 - core) * 3.2 + R() * 1.6), 0, 4);
+      const sc = 0.82 + R() * 0.36;
+      conL[k].push({ m: mtx(x, h - 0.15, z, (R() - 0.5) * 0.05, R() * 6.28, (R() - 0.5) * 0.05, sc, sc * (0.9 + R() * 0.2), sc), c: tint(0.62 + R() * 0.3, 1, 0.7 + R() * 0.15) });
+    } else if (r < pCon + pBrd) {
+      const sc = 0.75 + R() * 0.5;
+      brdL[(R() * brdL.length) | 0].push({ m: mtx(x, h - 0.15, z, (R() - 0.5) * 0.06, R() * 6.28, (R() - 0.5) * 0.06, sc, sc * (0.9 + R() * 0.25), sc), c: tint(0.42 + R() * 0.28, 1.05, 0.55 + R() * 0.2) });
+    }
+  }
+  const fir = Veg.VegMat.fir(), lvs = Veg.VegMat.leaves(), bark = Veg.VegMat.bark();
+  conV.forEach((v, i) => Veg.lodInstances(g, [{ geo: v.n.bark, mat: bark, tint: false }, { geo: v.n.leaves, mat: fir }],
+    [{ geo: v.f.bark, mat: bark, tint: false }, { geo: v.f.leaves, mat: fir }], conL[i], 125));
+  brdV.forEach((v, i) => Veg.lodInstances(g, [{ geo: v.n.bark, mat: bark, tint: false }, { geo: v.n.leaves, mat: lvs }],
+    [{ geo: v.f.bark, mat: bark, tint: false }, { geo: v.f.leaves, mat: lvs }], brdL[i], 110));
+
+  // ---- shrubs (forest edges, meadows, cliff tops) and ferns (forest floor) ----
+  const bushV = [Veg.buildBush(31, 22), Veg.buildBush(32, 16), Veg.buildBush(33, 12)], bushL = [[], [], []];
+  const fernV = [Veg.buildFern(41), Veg.buildFern(42)], fernL = [[], []];
+  for (let t = 0, nb = 0, nf = 0; t < 140000 && (nb < 900 || nf < 3200); t++) {
+    const x = (R() - 0.5) * 460, z = (R() - 0.5) * 460;
+    const { h, sl, w } = site(x, z);
+    if (h < 2.6 || h > 46 || sl > 0.75 || avoid(x, z, -4)) continue;
+    const r = R();
+    if (nb < 900 && r < (w[1] * 0.08 + (w[2] > 0.05 && w[2] < 0.8 ? 0.35 : w[2] * 0.06) + w[5] * 0.2)) {
+      const sc = 0.55 + R() * 0.9;
+      bushL[nb % 3].push({ m: mtx(x, h - 0.08, z, 0, R() * 6.28, 0, sc * 1.15, sc * (0.7 + R() * 0.5), sc * 1.15), c: tint(0.4 + R() * 0.25, 1.05, 0.55 + R() * 0.2) });
+      nb++;
+    } else if (nf < 3200 && r < w[2] * 0.75 && sl < 0.6) {
+      const sc = 0.6 + R() * 0.7;
+      fernL[nf % 2].push({ m: mtx(x, h - 0.03, z, (R() - 0.5) * 0.15, R() * 6.28, (R() - 0.5) * 0.15, sc, sc * (0.8 + R() * 0.4), sc), c: tint(0.6 + R() * 0.4, 1, 0.7) });
+      nf++;
+    }
+  }
+  bushV.forEach((geo, i) => g.add(instanced(geo, lvs, bushL[i])));
+  fernV.forEach((geo, i) => Veg.lodInstances(g, [{ geo, mat: Veg.VegMat.fern(), cast: false }], [], fernL[i], 90));
+
+  // ---- rocks ----
+  const slabV = [rockGeometry(51, 'slab', 7), rockGeometry(52, 'slab', 7), rockGeometry(53, 'boulder', 6)], slabL = [[], [], []];
+  const cragV = [rockGeometry(61, 'slab', 6), rockGeometry(62, 'slab', 6)], cragL = [[], []];
+  const bouldV = [rockGeometry(71, 'boulder', 4), rockGeometry(72, 'boulder', 3), rockGeometry(73, 'pebble', 3)], bouldL = [[], [], []];
+  const stoneV = [rockGeometry(81, 'pebble', 2), rockGeometry(82, 'boulder', 2)], stoneL = [[], []];
+  for (let t = 0, n1 = 0, n2 = 0, n3 = 0, n4 = 0; t < 160000; t++) {
+    const x = (R() - 0.5) * 480, z = (R() - 0.5) * 480;
+    const h = islandHeight(x, z);
+    if (h < -6 || h > 58 || avoid(x, z, 2)) continue;
+    const sl = slopeAt(x, z), w = layerWeights(x, z, h, sl);
+    const r = R(), yaw = R() * 6.28;
+    if (n1 < 260 && w[3] > 0.35 && h < 32 && r < 0.5) {                // cliff chunks along steep faces / sea cliffs
+      const sc = 2.5 + R() * R() * 7;
+      slabL[n1 % 3].push({ m: mtx(x, h - sc * 0.15, z, (R() - 0.5) * 0.3, yaw, (R() - 0.5) * 0.3, sc * (1 + R() * 0.6), sc * (0.6 + R() * 0.6), sc * (1 + R() * 0.5)) });
+      n1++;
+    } else if (n2 < 90 && w[5] > 0.3 && r < 0.25) {                    // crag boulders / outcrops
+      const sc = 1.2 + R() * R() * 4.5;
+      cragL[n2 % 2].push({ m: mtx(x, h - sc * 0.12, z, (R() - 0.5) * 0.4, yaw, (R() - 0.5) * 0.4, sc * (0.9 + R() * 0.5), sc * (0.6 + R() * 0.6), sc * (0.9 + R() * 0.5)) });
+      n2++;
+    } else if (n3 < 260 && h > 3 && (w[1] + w[2]) > 0.5 && r < 0.035) {  // mossy boulders in meadows and forest
+      const sc = 0.4 + R() * R() * 2.6;
+      bouldL[n3 % 3].push({ m: mtx(x, h - sc * 0.1, z, (R() - 0.5) * 0.5, yaw, (R() - 0.5) * 0.5, sc * (0.8 + R() * 0.5), sc * (0.6 + R() * 0.5), sc * (0.8 + R() * 0.5)) });
+      n3++;
+    } else if (n4 < 1100 && h > -2 && h < 3.2 && (w[0] + w[4]) > 0.4 && r < 0.45 && !(Math.abs(x) < 34 && z > 88)) { // beach stones
+      const sc = 0.1 + R() * R() * 0.65;
+      stoneL[n4 % 2].push({ m: mtx(x, h - sc * 0.05, z, (R() - 0.5) * 0.4, yaw, (R() - 0.5) * 0.4, sc * (0.8 + R() * 0.6), sc * (0.5 + R() * 0.4), sc * (0.8 + R() * 0.6)) });
+      n4++;
+    }
+    if (n1 >= 260 && n2 >= 90 && n3 >= 260 && n4 >= 1100) break;
+  }
+  slabV.forEach((geo, i) => g.add(instanced(geo, RockMat.cliff(), slabL[i])));
+  cragV.forEach((geo, i) => g.add(instanced(geo, RockMat.crag(), cragL[i])));
+  bouldV.forEach((geo, i) => g.add(instanced(geo, RockMat.mossy(), bouldL[i])));
+  stoneV.forEach((geo, i) => Veg.lodInstances(g, [{ geo, mat: RockMat.stone(), cast: false }], [], stoneL[i], 170));
+
+  // ---- driftwood on the sandy beaches ----
+  const driftV = [Veg.buildDriftwood(91), Veg.buildDriftwood(92), Veg.buildDriftwood(93)], driftL = [[], [], []];
+  for (let t = 0, n = 0; t < 60000 && n < 24; t++) {
+    const x = (R() - 0.5) * 460, z = (R() - 0.5) * 460, h = islandHeight(x, z);
+    if (h < 1.5 || h > 2.9 || avoid(x, z, 6) || (Math.abs(x) < 40 && z > 80)) continue;
+    const w = layerWeights(x, z, h, slopeAt(x, z));
+    if (w[0] < 0.6) continue;
+    const sc = 0.8 + R() * 0.5;
+    driftL[n % 3].push({ m: mtx(x, h - 0.08, z, (R() - 0.5) * 0.08, R() * 6.28, (R() - 0.5) * 0.08, sc, sc, sc) });
+    n++;
+  }
+  driftV.forEach((geo, i) => g.add(instanced(geo, Veg.VegMat.driftwood(), driftL[i])));
+}
+
 export function createIsland() {
   const g = new THREE.Group(); g.name = 'island';
   g.add(buildTerrain());
@@ -618,71 +842,8 @@ export function createIsland() {
   const mtx = (x, y, z, rx, ry, rz, sx, sy, sz) => new THREE.Matrix4().compose(V3(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), s.set(sx, sy, sz));
   const col = (h, sa, l) => new THREE.Color().setHSL(h, sa, l, THREE.SRGBColorSpace);
 
-  // ---- trees ----
-  const conV = [buildConifer(11, 13), buildConifer(12, 15), buildConifer(13, 11)];
-  const brdV = [buildBroadleaf(21, 10), buildBroadleaf(22, 8.5)];
-  const conL = conV.map(() => []), brdL = brdV.map(() => []);
-  let placed = 0;
-  for (let tries = 0; placed < 720 && tries < 60000; tries++) {
-    const x = (R() - 0.5) * 420, z = (R() - 0.5) * 420, h = islandHeight(x, z);
-    if (h < 3.6 || h > 44 || avoid(x, z)) continue;
-    const sl = slopeAt(x, z);
-    if (sl > 0.6) continue;
-    const w = layerWeights(x, z, h, sl);
-    const dens = w[2] * 1.0 + w[1] * 0.12;
-    if (R() > dens) continue;
-    const broad = h < 16 && R() < (w[1] > w[2] ? 0.7 : 0.18);
-    const sc = 0.75 + R() * 0.5;
-    const m = mtx(x, h - 0.1, z, (R() - 0.5) * 0.06, R() * 6.28, (R() - 0.5) * 0.06, sc, sc * (0.9 + R() * 0.25), sc);
-    if (broad) brdL[(R() * brdV.length) | 0].push({ m, c: col(0.22 + R() * 0.07, 0.35 + R() * 0.25, 0.42 + R() * 0.16) });
-    else conL[(R() * conV.length) | 0].push({ m, c: col(0.27 + R() * 0.06, 0.25 + R() * 0.2, 0.4 + R() * 0.15) });
-    placed++;
-  }
-  conV.forEach((v, i) => { g.add(instanced(v.bark, M.bark(), conL[i]), instanced(v.leaves, M.needles(), conL[i])); });
-  brdV.forEach((v, i) => { g.add(instanced(v.bark, M.bark(), brdL[i]), instanced(v.leaves, M.leaves(), brdL[i])); });
-
-  // ---- bushes ----
-  const bushV = [buildBush(31), buildBush(32)], bushL = [[], []];
-  for (let tries = 0, k = 0; k < 340 && tries < 30000; tries++) {
-    const x = (R() - 0.5) * 420, z = (R() - 0.5) * 420, h = islandHeight(x, z);
-    if (h < 2.8 || h > 34 || avoid(x, z, -6)) continue;
-    const sl = slopeAt(x, z); if (sl > 0.7) continue;
-    const w = layerWeights(x, z, h, sl); if (R() > w[1] * 0.7 + w[2] * 0.5) continue;
-    const sc = 0.6 + R() * 0.9;
-    bushL[k % 2].push({ m: mtx(x, h - 0.05, z, 0, R() * 6.28, 0, sc * 1.2, sc * (0.7 + R() * 0.5), sc * 1.2), c: col(0.2 + R() * 0.09, 0.3 + R() * 0.25, 0.38 + R() * 0.16) });
-    k++;
-  }
-  bushV.forEach((geo, i) => g.add(instanced(geo, M.leaves(), bushL[i])));
-
-  // ---- grass clumps (meadows + around the port) ----
-  const grassL = [];
-  for (let tries = 0; grassL.length < 11000 && tries < 120000; tries++) {
-    const nearPort = R() < 0.3;
-    const x = nearPort ? (R() - 0.5) * 120 : (R() - 0.5) * 400, z = nearPort ? 60 + R() * 60 : (R() - 0.5) * 400;
-    const h = islandHeight(x, z);
-    if (h < 2.2 || h > 36) continue;
-    if (Math.abs(x) < 34 && z > 94 && z < 126 && Math.abs(x) < 30 && R() < 0.75) continue; // trampled port strip
-    if (Math.abs(x) < 3 && z > 112) continue;
-    const sl = slopeAt(x, z); if (sl > 0.55) continue;
-    const w = layerWeights(x, z, h, sl);
-    if (R() > w[1] * 1.1 + w[0] * 0.08 + w[2] * 0.12) continue;
-    const sc = 0.6 + R() * 0.8;
-    grassL.push({ m: mtx(x, h - 0.04, z, (R() - 0.5) * 0.15, R() * 6.28, (R() - 0.5) * 0.15, sc * (0.9 + R() * 0.4), sc, sc), c: col(0.18 + R() * 0.08, 0.3 + R() * 0.2, 0.42 + R() * 0.2) });
-  }
-  void grassL; // old card grass replaced by js/grassfield.js
-
-  // ---- rocks / boulders ----
-  const rockV = [rockGeo(41, 5), rockGeo(42, 5), rockGeo(43, 5)], rockL = [[], [], []];
-  for (let tries = 0, k = 0; k < 170 && tries < 30000; tries++) {
-    const x = (R() - 0.5) * 440, z = (R() - 0.5) * 440, h = islandHeight(x, z);
-    if (h < -4 || h > 52 || avoid(x, z)) continue;
-    const sl = slopeAt(x, z);
-    if (h > 3.5 && sl < 0.32 && R() < 0.8) continue;
-    const sc = 0.5 + R() * R() * 3.2;
-    rockL[k % 3].push({ m: mtx(x, h + sc * 0.05, z, (R() - 0.5) * 0.5, R() * 6.28, (R() - 0.5) * 0.5, sc * (0.8 + R() * 0.5), sc * (0.6 + R() * 0.5), sc * (0.8 + R() * 0.5)) });
-    k++;
-  }
-  rockV.forEach((geo, i) => g.add(instanced(geo, M.rockLand(), rockL[i])));
+  populateIsland(g, R, mtx, avoid);
+  const rockV = [rockGeo(41, 5), rockGeo(42, 5), rockGeo(43, 5)];
 
   // ---- lighthouse ----
   const lh = buildLighthouse(rockV);
@@ -701,7 +862,7 @@ function buildLighthouse(rockV) {
   // base rocks + plinth
   for (let i = 0; i < 10; i++) {
     const a = (i / 10) * 6.28 + R() * 0.3, rr = 3.4 + R() * 2.2, sc = 1 + R() * 1.4;
-    const m = mk(rockV[i % 3], M.rockSea(), Math.cos(a) * rr, -0.6, Math.sin(a) * rr, (R() - 0.5) * 0.4, R() * 6, (R() - 0.5) * 0.4);
+    const m = mk(rockV[i % 3], RockMat.cliff(), Math.cos(a) * rr, -0.6, Math.sin(a) * rr, (R() - 0.5) * 0.4, R() * 6, (R() - 0.5) * 0.4);
     m.scale.set(sc * 1.2, sc, sc * 1.1); lh.add(m);
   }
   lh.add(mk(Cyl(2.7, 3.0, 1.4, 32, 2), M.concrete(), 0, 0.2, 0));
@@ -818,160 +979,11 @@ function hangingNet(w, h, seed) {
    port
    ===================================================================== */
 export function createPort() {
-  const g = new THREE.Group(); g.name = 'port';
-  const lights = [], lampMats = [];
-  const R = rng(42);
-  const DY = 1.35;
-  const dock = M.dock(), dark = M.darkWood(), piling = M.piling();
-
-  // ---- deck: main pier (planks across) + T-head ----
-  for (let z = 117; z < 170; z += 2) {
-    const len = Math.min(2, 170 - z);
-    g.add(mk(Box(3.2, 0.1, len - 0.01, 2, true, R(), R()), dock, (R() - 0.5) * 0.04, DY - 0.05 + (R() - 0.5) * 0.02, z + len / 2, 0, (R() - 0.5) * 0.006, (R() - 0.5) * 0.008));
-  }
-  for (let x = -10; x < 10; x += 2) g.add(mk(Box(1.99, 0.1, 5.8, 2, false, R(), R()), dock, x + 1, DY - 0.05 + (R() - 0.5) * 0.02, 173.2, (R() - 0.5) * 0.008, 0, 0));
-  // edge boards + joists
-  for (const x of [-1.66, 1.66]) g.add(mk(Box(0.12, 0.3, 53, 2), dark, x, DY - 0.15, 143.5));
-  for (const x of [-1.25, 0, 1.25]) g.add(mk(Box(0.18, 0.25, 53, 2), dark, x, DY - 0.23, 143.5));
-  for (const z of [170.4, 173.2, 176]) g.add(mk(Box(20, 0.25, 0.2, 2), dark, 0, DY - 0.23, z));
-  g.add(mk(Box(20.2, 0.3, 0.12, 2), dark, 0, DY - 0.15, 176.16));
-  for (let z = 119; z < 169; z += 2) g.add(mk(Box(3.2, 0.18, 0.16, 2), dark, 0, DY - 0.33, z));
-  // pilings (reach the seabed)
-  const posts = [];
-  for (let z = 120; z <= 168; z += 4) posts.push([-1.55, z], [1.55, z]);
-  for (let x = -9.6; x <= 9.7; x += 3.2) posts.push([x, 170.3], [x, 176.1]);
-  for (const [x, z] of posts) {
-    const bottom = Math.min(-2, islandHeight(x, z) - 0.5), top = DY + 0.12, hgt = top - bottom;
-    g.add(mk(Cyl(0.17, 0.2, hgt, 10, 1.2), piling, x, bottom + hgt / 2, z, (R() - 0.5) * 0.03, R() * 3, (R() - 0.5) * 0.03));
-  }
-  // cross bracing under the pier
-  for (let z = 120; z < 168; z += 8) {
-    g.add(mk(segGeo(V3(-1.55, -1.2, z), V3(1.55, DY - 0.4, z + 4), 0.06, 0.06, 6), dark));
-  }
-  // ladder
-  const steel = M.steel();
-  for (const zz of [149.6, 150.4]) g.add(mk(Cyl(0.025, 0.025, 3.2, 8), steel, 1.72, DY - 1.4, zz));
-  for (let k = 0; k < 9; k++) g.add(mk(Cyl(0.018, 0.018, 0.8, 6).rotateX(Math.PI / 2), steel, 1.72, DY - 2.8 + k * 0.32, 150));
-  // bollards
-  const bolPts = [[0.001, 0], [0.2, 0], [0.19, 0.04], [0.13, 0.08], [0.12, 0.34], [0.15, 0.4], [0.21, 0.45], [0.21, 0.52], [0.16, 0.56], [0.001, 0.57]].map(([r, y]) => new THREE.Vector2(r, y));
-  const bolGeo = scaleUV(new THREE.LatheGeometry(bolPts, 18), 1.5, 0.6), bolMat = M.paint('bollard', 0x151719, 0.45, 0.6);
-  for (const [x, z] of [[-9, 175.6], [9, 175.6], [-1.3, 150], [1.3, 136], [0, 175.6], [1.3, 162], [-1.3, 124]]) g.add(mk(bolGeo, bolMat, x, DY, z));
-  // tyre fenders on ropes
-  const tyreGeo = new THREE.TorusGeometry(0.3, 0.12, 10, 20);
-  for (const [x, z] of [[-1.8, 140], [1.8, 147], [-1.8, 162], [1.8, 165], [-6, 176.35], [5, 176.35], [1.8, 128]]) {
-    const side = Math.abs(x) < 3;
-    g.add(mk(tyreGeo, M.rubber(), x, DY - 0.75, z, 0, side ? Math.PI / 2 : 0, 0));
-    g.add(mk(Cyl(0.015, 0.015, 0.5, 5), M.rope(), x, DY - 0.3, z));
-  }
-
-  // ---- huts ----
-  const winMat = glassMat(0xffa850, 0); lampMats.push(winMat);
-  const trim = M.plaster('trim', lin(0.92, 0.9, 0.85));
-  const hut = (x, z, ry, w, h, d, wallMat, roofMat) => {
-    const o = new THREE.Group();
-    o.add(mk(Box(w + 0.3, 0.55, d + 0.3, 2), M.concrete(), 0, 0.0, 0));
-    o.add(mk(Box(w, h, d, 2.2, false, R(), 0), wallMat, 0, h / 2 + 0.27, 0));
-    const sh = new THREE.Shape(); sh.moveTo(-w / 2, 0); sh.lineTo(w / 2, 0); sh.lineTo(0, h * 0.5); sh.closePath();
-    const gable = projUV(new THREE.ExtrudeGeometry(sh, { depth: d, bevelEnabled: false }).translate(0, 0, -d / 2), 2.2);
-    o.add(mk(gable, wallMat, 0, h + 0.27, 0));
-    // roof slabs (corrugations run down-slope)
-    const rh = h * 0.5, half = w / 2 + 0.35, pitch = Math.atan2(rh, w / 2), sl = half / Math.cos(pitch) + 0.05;
-    for (const s of [-1, 1]) {
-      const slab = Box(sl, 0.05, d + 0.7, 1.4, true);
-      const m = mk(slab, roofMat, s * (sl / 2) * Math.cos(pitch) - s * 0.02, h + 0.27 + rh - (sl / 2) * Math.sin(pitch) + 0.06, 0, 0, 0, -s * pitch);
-      o.add(m);
-    }
-    o.add(mk(Box(0.28, 0.06, d + 0.75, 1.4), M.steel(), 0, h + 0.27 + rh + 0.08, 0, 0, 0, Math.PI / 4));
-    // door
-    o.add(mk(Box(0.95, 1.9, 0.08, 2, false, R()), dark, w * 0.22, 1.25, d / 2 + 0.04));
-    o.add(mk(Box(1.1, 0.1, 0.12), trim, w * 0.22, 2.25, d / 2 + 0.06));
-    o.add(mk(new THREE.SphereGeometry(0.035, 8, 6), steel, w * 0.22 + 0.36, 1.25, d / 2 + 0.1));
-    // windows (front + side)
-    const win = (wx, wy, wz, ryy) => {
-      const wg = new THREE.Group(); wg.position.set(wx, wy, wz); wg.rotation.y = ryy;
-      wg.add(mk(Box(0.86, 0.66, 0.06), trim, 0, 0, 0));
-      const gl = mk(Box(0.74, 0.54, 0.02), winMat, 0, 0, 0.025); gl.castShadow = false; wg.add(gl);
-      wg.add(mk(Box(0.035, 0.56, 0.05), trim, 0, 0, 0.03), mk(Box(0.76, 0.035, 0.05), trim, 0, 0, 0.03));
-      wg.add(mk(Box(0.98, 0.06, 0.16), trim, 0, -0.36, 0.05));
-      o.add(wg);
-    };
-    win(-w * 0.25, h * 0.6 + 0.27, d / 2 + 0.02, 0);
-    win(w / 2 + 0.02, h * 0.6 + 0.27, 0, Math.PI / 2);
-    win(-w / 2 - 0.02, h * 0.6 + 0.27, -d * 0.15, -Math.PI / 2);
-    // chimney
-    o.add(mk(Box(0.45, 1.4, 0.45, 1.5), M.plaster('chim', lin(0.6, 0.55, 0.5)), w * 0.28, h + rh + 0.2, -d * 0.2));
-    o.add(mk(Box(0.55, 0.08, 0.55), M.concrete(), w * 0.28, h + rh + 0.92, -d * 0.2));
-    o.position.set(x, 2, z); o.rotation.y = ry;
-    return o;
-  };
-  const roof = M.roofIron();
-  g.add(hut(-22, 104, 0.08, 6, 3.2, 5, M.planks('hutRed', lin(3.6, 0.95, 0.7)), roof));
-  g.add(hut(-11, 99, -0.05, 5, 2.8, 4, M.plaster('hutWhite', lin(0.95, 0.92, 0.86)), roof));
-  g.add(hut(13, 103, 0.12, 7, 3.4, 5, M.planks('hutGrey', lin(1.5, 1.75, 1.85)), roof));
-  g.add(hut(24, 111, -0.2, 4, 2.6, 4, M.planks('hutTar', lin(0.9, 0.85, 0.8)), roof));
-
-  // ---- crane ----
-  const yellow = M.paint('crane', 0xb88a1c, 0.5, 0.4);
-  const crane = new THREE.Group();
-  crane.add(mk(Box(1.8, 0.6, 1.8, 2), M.concrete(), 0, 0.3, 0));
-  crane.add(mk(Cyl(0.2, 0.26, 5.6, 16, 1.5), yellow, 0, 3.4, 0));
-  crane.add(mk(Box(0.8, 0.7, 0.9, 1.5), yellow, 0, 6.0, -0.15));
-  const tipZ = 7.1 * Math.cos(0.3), tipY = 6.1 + 7.1 * Math.sin(0.3);
-  for (const s of [-1, 1]) crane.add(mk(segGeo(V3(s * 0.18, 6.1, 0.2), V3(s * 0.05, tipY, tipZ), 0.06, 0.05, 6), yellow));
-  for (let k = 0; k < 7; k++) {
-    const t0 = k / 7, t1 = (k + 1) / 7, P = (t, s) => V3(s * (0.18 - 0.13 * t), 6.1 + (tipY - 6.1) * t, 0.2 + (tipZ - 0.2) * t);
-    crane.add(mk(segGeo(P(t0, -1), P(t1, 1), 0.02, 0.02, 4), yellow));
-  }
-  crane.add(mk(segGeo(V3(0, 6.4, -0.5), V3(0, tipY + 0.1, tipZ), 0.012, 0.012, 4), M.steel()));
-  crane.add(mk(segGeo(V3(0, tipY, tipZ), V3(0, 3.0, tipZ), 0.01, 0.01, 4), M.paint('cable', 0x222222, 0, 0.8)));
-  crane.add(mk(Box(0.18, 0.3, 0.12), yellow, 0, 3.0, tipZ));
-  crane.add(mk(new THREE.TorusGeometry(0.12, 0.025, 6, 12, Math.PI * 1.4), M.steel(), 0, 2.75, tipZ, 0, 0, Math.PI * 0.8));
-  crane.position.set(5.5, 2, 116); crane.rotation.y = -0.35; g.add(crane);
-
-  // ---- net rack ----
-  const rack = new THREE.Group();
-  for (const x of [-2.2, 2.2]) rack.add(mk(Cyl(0.08, 0.1, 3, 8, 1.5), dark, x, 1.5, 0));
-  rack.add(mk(Box(4.8, 0.12, 0.12, 2), dark, 0, 2.9, 0));
-  const net = hangingNet(4.2, 2.3, 3); net.position.set(0, 1.7, 0.05); rack.add(net);
-  rack.position.set(-27, 2, 113); rack.rotation.y = 0.3; g.add(rack);
-  // net pile
-  const pile = hangingNet(2.2, 1.6, 9); pile.rotation.set(-Math.PI / 2 + 0.25, 0, 0.3); pile.position.set(-24.5, 2.18, 115.2); g.add(pile);
-
-  // ---- clutter ----
-  for (const [x, y, z, k, c] of [[-4, 2, 114, 'wood'], [-4.7, 2, 114.6, 'drum', 0x7a1e18], [-3.6, 2, 115.3, 'wood'], [0.9, DY, 128, 'drum', 0x24506a],
-    [-0.8, DY, 158, 'wood'], [7, 2, 107, 'drum', 0x7a1e18], [-16, 2, 109, 'wood'], [6, DY, 174, 'drum', 0x24506a], [-15.4, 2, 109.5, 'drum', 0x3c5a2c]]) {
-    const b = makeBarrel(k, c); b.position.set(x, y + 0.45, z); b.rotation.y = R() * 3; g.add(b);
-  }
-  for (const [x, y, z, sz] of [[-6, 2, 112, 1], [-6.2, 3, 112.1, 0.8], [-7.2, 2, 111.5, 0.9], [0.6, DY, 165, 0.8], [-7, DY, 172, 1],
-    [18, 2, 112, 1.1], [19.1, 2, 112.4, 0.8], [-2, 2, 106, 0.9]]) {
-    const c = makeCrate(sz, R); c.position.set(x, y + sz / 2, z); c.rotation.y = R() * 1.5; g.add(c);
-  }
-  for (const [x, y, z] of [[-0.7, DY, 124], [0.8, DY, 152], [3, DY, 172], [-3, 2, 116]]) { const r = ropeCoil(); r.position.set(x, y, z); g.add(r); }
-  for (const [x, y, z, n, c] of [[-8.5, DY, 172.5, 3, 0x2a5c8f], [-1.0, 2, 110, 4, 0xc8c2b0], [-0.2, 2, 110.3, 2, 0x2a5c8f], [8.5, DY, 174.5, 2, 0xb04a22]]) {
-    const f = fishBoxes(n, c); f.position.set(x, y, z); f.rotation.y = R() * 0.6; g.add(f);
-  }
-
-  // ---- lamp posts ----
-  const lampMat = lampGlass(0xffb060, 0); lampMats.push(lampMat);
-  const postMat = M.paint('lamppost', 0x1a1c1e, 0.3, 0.6);
-  const postGeo = scaleUV(new THREE.LatheGeometry([[0.001, 0], [0.13, 0], [0.13, 0.25], [0.08, 0.35], [0.06, 1.2], [0.045, 3.3], [0.001, 3.3]].map(([r, y]) => new THREE.Vector2(r, y)), 16), 1, 2);
-  const lamp = (x, y, z, ry) => {
-    const o = new THREE.Group();
-    o.add(mk(postGeo, postMat));
-    o.add(mk(segGeo(V3(0, 3.1, 0), V3(0.45, 3.2, 0), 0.025, 0.02, 6), postMat));
-    o.add(mk(segGeo(V3(0, 2.75, 0), V3(0.3, 3.15, 0), 0.015, 0.015, 5), postMat));
-    const gl = mk(Cyl(0.15, 0.11, 0.32, 12), lampMat, 0.45, 2.98, 0); gl.castShadow = false; o.add(gl);
-    o.add(mk(new THREE.ConeGeometry(0.24, 0.16, 16), postMat, 0.45, 3.2, 0));
-    o.add(mk(Cyl(0.13, 0.13, 0.04, 12), postMat, 0.45, 2.81, 0));
-    const L = new THREE.PointLight(0xffb060, 0, 25, 2); L.position.set(0.45, 2.85, 0); o.add(L);
-    lights.push(L);
-    o.position.set(x, y, z); o.rotation.y = ry; g.add(o);
-  };
-  lamp(-1.45, DY, 132, 0); lamp(1.45, DY, 158, Math.PI); lamp(-9.6, DY, 175.8, Math.PI / 2); lamp(2.6, 2, 112, 0);
-
-  bake(g);
-  g.userData.lampMaterials = lampMats;
-  return { group: g, lights };
+  // the harbour village lives in js/port/port.js; shared helpers are passed in (no circular import)
+  return buildPort({
+    M, mk, Box, Cyl, segGeo, scaleUV, projUV, bake, rng, islandHeight, glassMat, lampGlass, lin, V3, patch, rockGeo,
+    makeBarrel, makeCrate, ropeCoil, fishBoxes, lifeRing, hangingNet,
+  });
 }
 
 /* =====================================================================

@@ -174,6 +174,7 @@ async function boot() {
   UI.setLoading(0.8, 'Rigging the boat…'); await tick();
   const model = createBoatModel(); scene.add(model);
   boat = new Boat(model, ocean, islandHeight);
+  boat.colliders = port.colliders || [];
   boat.place(...SPAWN.port);
   const hl = model.userData.headlight; if (hl) { hl.decay = 2; hl.distance = 160; hl.angle = 0.42; hl.penumbra = 0.5; }
   UI.setLoading(0.9, 'Loading textures…'); await tick();

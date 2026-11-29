@@ -239,6 +239,9 @@ export function ropeTexture() {
   return (procCache.rope = canvasToTexture(cv, { bleed: false }));
 }
 
+/** Registers an extra async load (e.g. glTF geometry) so preloadTextures() waits for it too. */
+export function trackLoad(p) { pending.push(p.catch(() => {})); return p; }
+
 /** Resolves when every texture requested so far has loaded (or failed). Call after creating models. */
 export function preloadTextures() {
   return Promise.all(pending.slice());

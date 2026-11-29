@@ -3,6 +3,20 @@ import * as THREE from 'three';
 const G = 9.8;
 // buoyancy sample points (local x = right, z = back): bow, stern, port, starboard
 const PTS = [[0, -3.2], [0, 3.0], [-1.2, 0], [1.2, 0]];
+// hull footprint for static collisions: circles along the keel (offset along forward, metres) -> ~7 m x 2.7 m
+const HULL_OFF = [-2.15, -0.72, 0.72, 2.15], HULL_R = 1.35;
+const HULL_I = 4.7;   // yaw inertia / mass  (~ (L^2 + B^2) / 12)
+const BOUNCE = 0.25;
+
+/** Normalised collider: accepts { center, half, yaw } oriented boxes or plain { min, max } AABBs. */
+function colliderData(c) {
+  if (c._cd) return c._cd;
+  let cx, cz, hx, hz, yaw = c.yaw || 0;
+  if (c.center && c.half) { cx = c.center.x; cz = c.center.z; hx = c.half.x; hz = c.half.z; }
+  else { cx = (c.min.x + c.max.x) / 2; cz = (c.min.z + c.max.z) / 2; hx = (c.max.x - c.min.x) / 2; hz = (c.max.z - c.min.z) / 2; yaw = 0; }
+  const co = Math.cos(yaw), si = Math.sin(yaw), ex = Math.abs(co) * hx + Math.abs(si) * hz, ez = Math.abs(si) * hx + Math.abs(co) * hz;
+  return (c._cd = { cx, cz, hx, hz, co, si, r: Math.hypot(ex, ez) });
+}
 
 export class Boat {
   constructor(model, ocean, terrainFn) {
@@ -18,6 +32,8 @@ export class Boat {
     this.throttle = 0; this.rudder = 0;
     this.input = { fwd: false, back: false, left: false, right: false };
     this.enabled = true;
+    this.colliders = [];   // static obstacles (see colliderData); set by main: boat.colliders = port.colliders
+    this.impact = 0;       // strongest collision impulse of the last update (m/s), e.g. for sfx / camera shake
   }
 
   place(x, z, yaw) {
@@ -100,6 +116,7 @@ export class Boat {
       this.vel.multiplyScalar(0.9);
       this.pos.x += ox * 0.05; this.pos.z += oz * 0.05;
     } else { this.pos.x = nx; this.pos.z = nz; }
+    this.collideStatic();
 
     this.pitch = THREE.MathUtils.clamp(this.pitch, -0.6, 0.6);
     this.roll = THREE.MathUtils.clamp(this.roll, -0.7, 0.7);
@@ -107,6 +124,51 @@ export class Boat {
     this.mesh.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
   }
 }
+
+/** Push the hull out of static box colliders; reflect + damp velocity into them (small bounce, yaw kick). */
+Boat.prototype.collideStatic = function () {
+  this.impact = 0;
+  if (!this.colliders || !this.colliders.length) return;
+  const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), p = this.pos;
+  for (let iter = 0; iter < 2; iter++) {
+    let any = false;
+    for (const c of this.colliders) {
+      const d = colliderData(c);
+      const ddx = p.x - d.cx, ddz = p.z - d.cz;
+      if (ddx * ddx + ddz * ddz > (d.r + 4) * (d.r + 4)) continue;
+      for (const off of HULL_OFF) {
+        const rx = fx * off, rz = fz * off;
+        const dx = p.x + rx - d.cx, dz = p.z + rz - d.cz;
+        const lx = dx * d.co - dz * d.si, lz = dx * d.si + dz * d.co;     // world -> box local
+        const qx = Math.max(-d.hx, Math.min(d.hx, lx)), qz = Math.max(-d.hz, Math.min(d.hz, lz));
+        let nx = lx - qx, nz = lz - qz, pen;
+        const dist = Math.hypot(nx, nz);
+        if (dist > 1e-6) { if (dist >= HULL_R) continue; pen = HULL_R - dist; nx /= dist; nz /= dist; }
+        else {                                                              // circle centre inside the box
+          const ox = d.hx - Math.abs(lx), oz = d.hz - Math.abs(lz);
+          if (ox < oz) { nx = Math.sign(lx) || 1; nz = 0; pen = ox + HULL_R; } else { nx = 0; nz = Math.sign(lz) || 1; pen = oz + HULL_R; }
+        }
+        const wnx = nx * d.co + nz * d.si, wnz = -nx * d.si + nz * d.co;  // local -> world normal
+        p.x += wnx * pen; p.z += wnz * pen;
+        any = true;
+        const vx = this.vel.x + this.yawRate * rz, vz = this.vel.z - this.yawRate * rx;
+        const vn = vx * wnx + vz * wnz;
+        if (vn < 0) {
+          const rn = rz * wnx - rx * wnz;
+          const J = -(1 + BOUNCE) * vn / (1 + rn * rn / HULL_I);
+          this.vel.x += wnx * J; this.vel.z += wnz * J;
+          this.yawRate += (J * rn / HULL_I) * 0.6;
+          // scraping friction on the tangential component
+          const tx = -wnz, tz = wnx, vt = this.vel.x * tx + this.vel.z * tz;
+          this.vel.x -= tx * vt * 0.12; this.vel.z -= tz * vt * 0.12;
+          this.impact = Math.max(this.impact, J);
+          if (J > 1.5) { this.rollVel += (Math.random() - 0.5) * J * 0.06; this.pitchVel -= J * 0.03; }
+        }
+      }
+    }
+    if (!any) break;
+  }
+};
 
 // Simple floating props (crates, barrels, buoys)
 export class Floater {
