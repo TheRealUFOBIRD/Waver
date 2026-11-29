@@ -349,16 +349,45 @@ let lastLod = -1e9;
  * parts0/parts1: [{ geo, mat, cast }] (near / far representation), list: [{ m: Matrix4, c?: Color }].
  * Adds the InstancedMeshes to `group`; matrices are re-partitioned by camera distance.
  */
+const FADE_W = 14;   // half-width of the crossfade band (m)
+function lodFadeMaterial(mat, side, dist) {
+  const m = mat.clone();
+  const base = mat.onBeforeCompile, baseKey = mat.customProgramCacheKey ? mat.customProgramCacheKey() : '';
+  m.onBeforeCompile = (sh, r) => {
+    if (base) base.call(m, sh, r);
+    sh.uniforms.uLodD = { value: dist }; sh.uniforms.uLodW = { value: FADE_W };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLodP;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+  vLodP = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+#else
+  vLodP = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+#endif`);
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLodP; uniform float uLodD, uLodW;')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+{
+  float lt = smoothstep(uLodD - uLodW, uLodD + uLodW, length(vLodP.xz - cameraPosition.xz));
+  float dz = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  if (${side ? 'dz > lt' : 'dz <= lt'}) discard;
+}`);
+  };
+  m.customProgramCacheKey = () => baseKey + '|lodfade' + side;
+  return m;
+}
+
 export function lodInstances(group, parts0, parts1, list, dist = 110) {
+  dist *= 0.7;   // perf: switch to the far version sooner
   const pos = list.map((e) => new THREE.Vector3().setFromMatrixPosition(e.m));
-  const mk = (p) => {
-    const im = new THREE.InstancedMesh(p.geo, p.mat, Math.max(1, list.length));
+  const mk = (p, side) => {
+    const im = new THREE.InstancedMesh(p.geo, lodFadeMaterial(p.mat, side, dist), Math.max(1, list.length));
     im.count = 0; im.castShadow = p.cast !== false; im.receiveShadow = true;
     if (p.tint !== false && list.some((e) => e.c)) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, list.length) * 3).fill(1), 3);
     group.add(im);
     return im;
   };
-  const set = { list, pos, near: parts0.map(mk), far: parts1.map(mk), dist, flags: new Uint8Array(list.length).fill(2) };
+  const set = { list, pos, near: parts0.map((p) => mk(p, 0)), far: parts1.map((p) => mk(p, 1)), dist, flags: new Uint8Array(list.length).fill(2) };
   // bounding sphere covering all instances (frustum culling of the whole set)
   const box = new THREE.Box3().setFromPoints(pos.length ? pos : [V3()]);
   const sph = box.getBoundingSphere(new THREE.Sphere()); sph.radius += 25;
@@ -370,19 +399,22 @@ export function lodInstances(group, parts0, parts1, list, dist = 110) {
 }
 
 function updateSet(set, cx, cz, force) {
-  const d2 = (set.dist * 0.7) * (set.dist * 0.7);   // perf: switch to the far version sooner
+  const dIn = set.dist - FADE_W - 8, dOut = set.dist + FADE_W + 8;
+  const dIn2 = dIn * dIn, dOut2 = dOut * dOut;
   let changed = force;
   const fl = set.flags;
   for (let i = 0; i < set.pos.length; i++) {
     const p = set.pos[i], dx = p.x - cx, dz = p.z - cz;
-    const f = dx * dx + dz * dz < d2 ? 0 : 1;
+    const q = dx * dx + dz * dz;
+    const f = q < dIn2 ? 0 : q > dOut2 ? 1 : 2;
     if (fl[i] !== f) { fl[i] = f; changed = true; }
   }
   if (!changed) return;
   let n0 = 0, n1 = 0;
   for (let i = 0; i < set.list.length; i++) {
-    const e = set.list[i], arr = fl[i] === 0 ? set.near : set.far, idx = fl[i] === 0 ? n0++ : n1++;
-    for (const im of arr) { im.setMatrixAt(idx, e.m); if (e.c && im.instanceColor) im.setColorAt(idx, e.c); }
+    const e = set.list[i];
+    if (fl[i] !== 1) { const idx = n0++; for (const im of set.near) { im.setMatrixAt(idx, e.m); if (e.c && im.instanceColor) im.setColorAt(idx, e.c); } }
+    if (fl[i] !== 0) { const idx = n1++; for (const im of set.far) { im.setMatrixAt(idx, e.m); if (e.c && im.instanceColor) im.setColorAt(idx, e.c); } }
   }
   for (const im of set.near) { im.count = n0; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
   for (const im of set.far) { im.count = n1; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
@@ -392,7 +424,7 @@ function updateSet(set, cx, cz, force) {
 export function updateVegetationLod(camera) {
   if (!camera || !camera.isPerspectiveCamera || camera.position.y < -0.05) return; // skip mirrored reflection cameras
   const now = performance.now();
-  if (now - lastLod < 250) return;
+  if (now - lastLod < 150) return;
   lastLod = now;
   for (const s of LODS) updateSet(s, camera.position.x, camera.position.z, false);
 }
