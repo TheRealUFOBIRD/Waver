@@ -225,7 +225,8 @@ void main() {
     vec3 L = Lv * inversesqrt(d2);
     vec3 E = uLampCol[i] * (lp.w / d2);
     spec += ggx(N, V, NdV, L, E, max(aS * 3.0, 0.02));
-    lampDiff += E * max(dot(N, L), 0.0);
+    // light entering the water: smooth (geometric) cosine, only mildly modulated by ripples
+    lampDiff += E * (max(L.y, 0.0) * 0.8 + max(dot(N, L), 0.0) * 0.2);
   }
   spec = min(spec, vec3(80.0));
 
@@ -240,7 +241,7 @@ void main() {
   vec3 sigT = vec3(0.40, 0.11, 0.075);
   vec3 Tv = exp(-sigT * tb);
   vec3 Ein = uSunIrr * max(uSunDir.y, 0.0) + uMoonIrr * max(uMoonDir.y, 0.0) + uSkyIrr;
-  vec3 deep = Ein * uScatter * vec3(5.0, 6.0, 5.0) + uSkyIrr * vec3(0.035, 0.10, 0.11) + lampDiff * uScatter * 1.5;
+  vec3 deep = Ein * uScatter * vec3(5.0, 6.0, 5.0) + uSkyIrr * vec3(0.035, 0.10, 0.11) + lampDiff * vec3(0.004, 0.012, 0.014);
   vec3 Tdown = exp(-sigT * bd * 1.15);
   vec2 cu = bxz + vec2(uSunDir.x, uSunDir.z) * bd;
   float c1 = texture(uDetail, cu / 6.0 + vec2(uTime * 0.031, uTime * 0.017)).a;
