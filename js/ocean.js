@@ -72,6 +72,55 @@ uniform float uQ;
 uniform vec4 uWaves[${NW}]; // dx, dz, k, A
 ${fftN ? fftDecl(fftN) : ''}
 attribute float aSpacing;
+uniform vec4 uWake[${WAKE_N}];
+uniform int uWakeCount;
+uniform vec4 uWakeBox;
+uniform vec4 uBoat;
+
+float wkSq(float x) { return x * x; }
+// boat wake as a height field (m) + foam weight: Kelvin arms with trailing ripples, churned core, bow wave
+float wakeField(vec2 xz, out float fw) {
+  fw = 0.0;
+  if (uWakeCount < 2 || xz.x < uWakeBox.x || xz.x > uWakeBox.z || xz.y < uWakeBox.y || xz.y > uWakeBox.w) return 0.0;
+  float h = 0.0;
+  for (int i = 0; i < ${WAKE_N - 1}; i++) {
+    if (i >= uWakeCount - 1) break;
+    vec4 a = uWake[i];
+    vec4 b = uWake[i + 1];
+    vec2 ab = b.xy - a.xy;
+    vec2 ap = xz - a.xy;
+    float hh = clamp(dot(ap, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
+    float d = length(ap - ab * hh);
+    float age = mix(a.z, b.z, hh);
+    float st = mix(a.w, b.w, hh);
+    float decay = exp(-age * 0.28) * st;
+    if (decay < 0.003) continue;
+    float wdt = 0.85 + age * 0.45;
+    float core = exp(-d * d / (wdt * wdt));
+    float armR = 1.25 + age * 1.6, armW = 0.32 + age * 0.2;
+    float arm = exp(-wkSq((d - armR) / armW));
+    float rip = cos((d - armR) * 3.6) * exp(-wkSq((d - armR) / (armW * 3.0)));
+    fw = max(fw, (core * 0.9 + arm * 0.65) * decay);
+    float churn = core * (0.18 + 0.12 * sin(d * 9.0 + age * 7.0 + xz.x * 1.3));
+    h = max(h, (arm * 0.55 + rip * 0.22 + churn) * decay * 0.6);
+  }
+  // bow wave hugging the hull (boat frame: lz forward, lx right)
+  vec2 fwd = vec2(-sin(uBoat.z), -cos(uBoat.z));
+  vec2 rel = xz - uBoat.xy;
+  float lz = dot(rel, fwd), lx = dot(rel, vec2(-fwd.y, fwd.x));
+  float spd = clamp(uBoat.w / 6.0, 0.0, 1.0);
+  if (spd > 0.01 && lz < 4.2 && lz > -4.0) {
+    float hw = lz > 1.0 ? 1.35 * sqrt(clamp((3.75 - lz) / 2.75, 0.0, 1.0)) : 1.35;
+    float side = exp(-wkSq((abs(lx) - hw - 0.22 - (1.0 - smoothstep(-4.0, 3.0, lz)) * 0.6) / 0.32));
+    float along = smoothstep(4.0, 3.2, lz) * (0.35 + 0.65 * smoothstep(-3.5, 2.5, lz));
+    float bw = side * along * spd;
+    h += bw * 0.32;
+    fw = max(fw, bw * 0.85);
+  }
+  return h;
+}
+
+
 varying vec3 vWorld;
 varying vec2 vGrid;
 varying float vHeight;
@@ -96,6 +145,7 @@ ${disp}
   }
 #endif
   d *= shoalF(p);
+  { float fwv; float wh = wakeField(p + d.xz, fwv); d.y += wh + fwv * 0.05; }
   wp.xyz += d;
   vWorld = wp.xyz;
   vGrid = p;
@@ -159,6 +209,49 @@ uniform vec4 uWake[${WAKE_N}];
 uniform int uWakeCount;
 uniform vec4 uWakeBox;
 uniform vec4 uBoat;
+
+float wkSq(float x) { return x * x; }
+// boat wake as a height field (m) + foam weight: Kelvin arms with trailing ripples, churned core, bow wave
+float wakeField(vec2 xz, out float fw) {
+  fw = 0.0;
+  if (uWakeCount < 2 || xz.x < uWakeBox.x || xz.x > uWakeBox.z || xz.y < uWakeBox.y || xz.y > uWakeBox.w) return 0.0;
+  float h = 0.0;
+  for (int i = 0; i < ${WAKE_N - 1}; i++) {
+    if (i >= uWakeCount - 1) break;
+    vec4 a = uWake[i];
+    vec4 b = uWake[i + 1];
+    vec2 ab = b.xy - a.xy;
+    vec2 ap = xz - a.xy;
+    float hh = clamp(dot(ap, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
+    float d = length(ap - ab * hh);
+    float age = mix(a.z, b.z, hh);
+    float st = mix(a.w, b.w, hh);
+    float decay = exp(-age * 0.28) * st;
+    if (decay < 0.003) continue;
+    float wdt = 0.85 + age * 0.45;
+    float core = exp(-d * d / (wdt * wdt));
+    float armR = 1.25 + age * 1.6, armW = 0.32 + age * 0.2;
+    float arm = exp(-wkSq((d - armR) / armW));
+    float rip = cos((d - armR) * 3.6) * exp(-wkSq((d - armR) / (armW * 3.0)));
+    fw = max(fw, (core * 0.9 + arm * 0.65) * decay);
+    float churn = core * (0.18 + 0.12 * sin(d * 9.0 + age * 7.0 + xz.x * 1.3));
+    h = max(h, (arm * 0.55 + rip * 0.22 + churn) * decay * 0.6);
+  }
+  // bow wave hugging the hull (boat frame: lz forward, lx right)
+  vec2 fwd = vec2(-sin(uBoat.z), -cos(uBoat.z));
+  vec2 rel = xz - uBoat.xy;
+  float lz = dot(rel, fwd), lx = dot(rel, vec2(-fwd.y, fwd.x));
+  float spd = clamp(uBoat.w / 6.0, 0.0, 1.0);
+  if (spd > 0.01 && lz < 4.2 && lz > -4.0) {
+    float hw = lz > 1.0 ? 1.35 * sqrt(clamp((3.75 - lz) / 2.75, 0.0, 1.0)) : 1.35;
+    float side = exp(-wkSq((abs(lx) - hw - 0.22 - (1.0 - smoothstep(-4.0, 3.0, lz)) * 0.6) / 0.32));
+    float along = smoothstep(4.0, 3.2, lz) * (0.35 + 0.65 * smoothstep(-3.5, 2.5, lz));
+    float bw = side * along * spd;
+    h += bw * 0.32;
+    fw = max(fw, bw * 0.85);
+  }
+  return h;
+}
 uniform vec4 uLampPos[${LAMPS}];
 uniform vec3 uLampCol[${LAMPS}];
 ${fftN ? fftDecl(fftN) : ''}
@@ -277,33 +370,17 @@ ${fftBlock}
   }
   slope *= shoal;
 
-  // ---- wake (boat trail, bow wave) ----
+  // ---- wake (3D height field: Kelvin arms, churned core, bow wave) ----
   float wake = 0.0;
-  if (uWakeCount > 1 && xz.x > uWakeBox.x && xz.x < uWakeBox.z && xz.y > uWakeBox.y && xz.y < uWakeBox.w) {
-    for (int i = 0; i < ${WAKE_N - 1}; i++) {
-      if (i >= uWakeCount - 1) break;
-      vec4 a = uWake[i];
-      vec4 b = uWake[i + 1];
-      vec2 ab = b.xy - a.xy;
-      vec2 ap = xz - a.xy;
-      float hh = clamp(dot(ap, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
-      float d = length(ap - ab * hh);
-      float age = mix(a.z, b.z, hh);
-      float st = mix(a.w, b.w, hh);
-      float wdt = 1.0 + age * 0.5;
-      float core = exp(-d * d / (wdt * wdt));
-      float arm = exp(-sq((d - (1.4 + age * 1.5)) / (0.45 + age * 0.22))) * 0.6;
-      wake = max(wake, (core + arm) * st * exp(-age * 0.3));
+  {
+    float h0 = wakeField(xz, wake);
+    if (wake > 0.002 || h0 != 0.0) {
+      float e = 0.1, fd0;
+      float hx = wakeField(xz + vec2(e, 0.0), fd0), hz = wakeField(xz + vec2(0.0, e), fd0);
+      slope += vec2(hx - h0, hz - h0) / e;
+      float dum = 0.0;
+      slope += detailLayer(xz, rot2(uWindDir, 1.3), 2.1, 0.5, 0.16, fp, dum) * wake;
     }
-    vec2 fwd = vec2(-sin(uBoat.z), -cos(uBoat.z));
-    vec2 bow = uBoat.xy + fwd * 3.3;
-    vec2 bs = -fwd * 6.3;
-    float h2 = clamp(dot(xz - bow, bs) / dot(bs, bs), 0.0, 1.0);
-    float dh = length(xz - bow - bs * h2);
-    float spd = clamp(uBoat.w / 6.0, 0.0, 1.0);
-    wake = max(wake, exp(-sq((dh - 1.25) / 0.6)) * spd * (1.0 - h2 * 0.4));
-    float dum = 0.0;
-    slope += detailLayer(xz, rot2(uWindDir, 1.3), 2.1, 0.5, 0.13, fp, dum) * wake;
   }
   if (uRain > 0.01) slope += rainRipple(xz) * 0.2 * uRain * (1.0 - smoothstep(15.0, 55.0, dist));
 
@@ -431,8 +508,8 @@ ${fftBlock}
   float streakZone = smoothstep(0.45, 0.8, stv) * windF;
   // thin long lines of old foam aligned with the wind
   float sl = texture(uFoam, vec2(fuv.x / 70.0 - uTime * 0.01, fuv.y / 1.6)).g;
-  float streakLine = smoothstep(0.72, 0.95, sl) * streakZone;
-  float covT = sat(cov + streakZone * 0.25 * (0.4 + cov) + shoreC + wake * 1.1);
+  float streakLine = 0.0 * sl; // thin wind lines removed (looked like stripes)
+  float covT = sat(cov + streakZone * 0.08 * cov + shoreC + wake * 1.1);
   // lace pattern, stretched along the wind and drifting with it
   float lace1 = texture(uFoam, vec2(fuv.x * 0.55 - tdrift, fuv.y) / 8.5).r;
   float lace2 = texture(uFoam, vec2(fuv.x * 0.8 - tdrift * 1.6, fuv.y) / 2.6 + 0.37).g;
@@ -442,9 +519,19 @@ ${fftBlock}
   foamNear *= mix(0.6, 1.0, smoothstep(0.15, 0.7, lace2)) ;          // bubbly, not paper-flat
   foamNear = max(foamNear, streakLine * mix(0.35, 0.8, lace2));
   float foam = mix(foamNear, (covT * 0.6 + streakZone * 0.08) * 0.8, patFar);
+  vec3 Nf = N;
+  {
+    float fe = 0.05;
+    float lgx = texture(uFoam, vec2((fuv.x + fe) * 0.55 - tdrift, fuv.y) / 8.5).r - lace1;
+    float lgz = texture(uFoam, vec2(fuv.x * 0.55 - tdrift, fuv.y + fe) / 8.5).r - lace1;
+    vec2 fg = vec2(lgx, lgz) / fe * 0.45 * (1.0 - patFar);
+    vec2 fgw = fg.x * wd + fg.y * vec2(-wd.y, wd.x);
+    Nf = normalize(N + vec3(-fgw.x, 0.0, -fgw.y) * sat(foam * 1.5));
+  }
   foam *= 1.0 - smoothstep(1500.0, 4000.0, dist) * 0.6;
-  vec3 foamCol = 0.82 * (uSunIrr * (max(dot(N, uSunDir), 0.0) * 0.8 + max(uSunDir.y, 0.0) * 0.2)
-               + uMoonIrr * max(dot(N, uMoonDir), 0.0) + uSkyIrr + lampDiff) / PI;
+  vec3 foamCol = 0.82 * (uSunIrr * (max(dot(Nf, uSunDir), 0.0) * 0.8 + max(uSunDir.y, 0.0) * 0.2)
+               + uMoonIrr * max(dot(Nf, uMoonDir), 0.0) + uSkyIrr + lampDiff) / PI;
+  foamCol *= mix(1.0, 0.68 + 0.32 * smoothstep(0.25, 0.85, pat), 1.0 - patFar); // cavities between bubbles
   foamCol = mix(foamCol, foamCol * vec3(0.7, 0.9, 0.95) + body, 1.0 - sat(covT * 1.3)); // thin foam is translucent
 
   // ---- composite (premultiplied alpha; shoreline transparency without refraction) ----
@@ -732,7 +819,7 @@ export class Ocean {
 
   updateWake(dt, boat) {
     const fx = -Math.sin(boat.yaw), fz = -Math.cos(boat.yaw);
-    const sx = boat.pos.x - fx * 3.0, sz = boat.pos.z - fz * 3.0;
+    const sx = boat.pos.x - fx * 3.3, sz = boat.pos.z - fz * 3.3;
     const st = THREE.MathUtils.clamp(boat.speed / 7, 0, 1);
     const pts = this._wakePts;
     for (const p of pts) p.age += dt;
