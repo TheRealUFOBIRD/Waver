@@ -721,6 +721,9 @@ function populateIsland(g, R, mtx, avoid) {
   if (terrain) terrain.onBeforeRender = (r, s, cam) => Veg.updateVegetationLod(cam);
   const tint = (base, gr = 1, b = 0.75) => new THREE.Color(base * 0.86, base * gr, base * b);
   const site = (x, z) => { const h = islandHeight(x, z), sl = slopeAt(x, z); return { h, sl, w: layerWeights(x, z, h, sl) }; };
+  // lowest ground under a small footprint (trunks / stems never float on the downhill side)
+  const onStack = (x, z) => SEA_STACKS.some(([kx, kz, kr]) => Math.hypot(x - kx, z - kz) < kr * 1.8);
+  const low = (x, z, r, h = islandHeight(x, z)) => Math.min(h, islandHeight(x + r, z), islandHeight(x - r, z), islandHeight(x, z + r), islandHeight(x, z - r));
 
   // ---- conifer forest (jittered grid, clustered by the forest field) ----
   const CON = [[11, 19], [12, 16], [13, 13.5], [14, 10], [15, 6.5]];   // seed, height
@@ -737,7 +740,8 @@ function populateIsland(g, R, mtx, avoid) {
     if (sl > 0.7) continue;
     const w = layerWeights(x, z, h, sl);
     const ff = forestField(x, z);
-    const pCon = w[2] * 0.92 + w[1] * 0.025 + w[5] * 0.12 + w[3] * 0.05;
+    if (w[3] > 0.3 || w[0] > 0.3 || onStack(x, z)) continue;       // no trees on bare rock faces, beach sand or the little sea stacks
+    const pCon = w[2] * 0.92 + w[1] * 0.025 + w[5] * 0.08;
     const edge = w[2] > 0.08 && w[2] < 0.75 ? 1 : 0;
     const pBrd = (edge * 0.16 + w[1] * 0.012) * (h < 26 ? 1 : 0.2);
     const r = R();
@@ -746,10 +750,10 @@ function populateIsland(g, R, mtx, avoid) {
       const core = clamp((ff + 0.1) * 2.2, 0, 1) * (1 - sstep(30, 48, h)) * (1 - sstep(0.4, 0.7, sl));
       const k = R() < 0.12 ? 4 : clamp(Math.floor((1 - core) * 3.2 + R() * 1.6), 0, 4);
       const sc = 0.82 + R() * 0.36;
-      conL[k].push({ m: mtx(x, h - 0.15, z, (R() - 0.5) * 0.05, R() * 6.28, (R() - 0.5) * 0.05, sc, sc * (0.9 + R() * 0.2), sc), c: tint(0.62 + R() * 0.3, 1, 0.7 + R() * 0.15) });
+      conL[k].push({ m: mtx(x, low(x, z, 0.7, h) - 0.2, z, (R() - 0.5) * 0.05, R() * 6.28, (R() - 0.5) * 0.05, sc, sc * (0.9 + R() * 0.2), sc), c: tint(0.62 + R() * 0.3, 1, 0.7 + R() * 0.15) });
     } else if (r < pCon + pBrd) {
       const sc = 0.75 + R() * 0.5;
-      brdL[(R() * brdL.length) | 0].push({ m: mtx(x, h - 0.15, z, (R() - 0.5) * 0.06, R() * 6.28, (R() - 0.5) * 0.06, sc, sc * (0.9 + R() * 0.25), sc), c: tint(0.42 + R() * 0.28, 1.05, 0.55 + R() * 0.2) });
+      brdL[(R() * brdL.length) | 0].push({ m: mtx(x, low(x, z, 0.6, h) - 0.2, z, (R() - 0.5) * 0.06, R() * 6.28, (R() - 0.5) * 0.06, sc, sc * (0.9 + R() * 0.25), sc), c: tint(0.42 + R() * 0.28, 1.05, 0.55 + R() * 0.2) });
     }
   }
   const fir = Veg.VegMat.fir(), lvs = Veg.VegMat.leaves(), bark = Veg.VegMat.bark();
@@ -769,15 +773,15 @@ function populateIsland(g, R, mtx, avoid) {
   for (let t = 0, nb = 0, nf = 0; t < 140000 && (nb < 900 || nf < 3200); t++) {
     const x = (R() - 0.5) * 460, z = (R() - 0.5) * 460;
     const { h, sl, w } = site(x, z);
-    if (h < 2.6 || h > 46 || sl > 0.75 || avoid(x, z, -4)) continue;
+    if (h < 2.6 || h > 46 || sl > 0.75 || avoid(x, z, -4) || w[0] > 0.35 || w[3] > 0.45) continue;
     const r = R();
     if (nb < 900 && r < (w[1] * 0.08 + (w[2] > 0.05 && w[2] < 0.8 ? 0.35 : w[2] * 0.06) + w[5] * 0.2)) {
       const sc = 0.55 + R() * 0.9;
-      bushL[nb % 3].push({ m: mtx(x, h - 0.08, z, 0, R() * 6.28, 0, sc * 1.15, sc * (0.7 + R() * 0.5), sc * 1.15), c: tint(0.4 + R() * 0.25, 1.05, 0.55 + R() * 0.2) });
+      bushL[nb % 3].push({ m: mtx(x, low(x, z, 0.8, h) - 0.1, z, 0, R() * 6.28, 0, sc * 1.15, sc * (0.7 + R() * 0.5), sc * 1.15), c: tint(0.4 + R() * 0.25, 1.05, 0.55 + R() * 0.2) });
       nb++;
     } else if (nf < 3200 && r < w[2] * 0.75 && sl < 0.6) {
       const sc = 0.6 + R() * 0.7;
-      fernL[nf % 2].push({ m: mtx(x, h - 0.03, z, (R() - 0.5) * 0.15, R() * 6.28, (R() - 0.5) * 0.15, sc, sc * (0.8 + R() * 0.4), sc), c: tint(0.6 + R() * 0.4, 1, 0.7) });
+      fernL[nf % 2].push({ m: mtx(x, low(x, z, 0.4, h) - 0.03, z, (R() - 0.5) * 0.15, R() * 6.28, (R() - 0.5) * 0.15, sc, sc * (0.8 + R() * 0.4), sc), c: tint(0.6 + R() * 0.4, 1, 0.7) });
       nf++;
     }
   }
@@ -789,27 +793,85 @@ function populateIsland(g, R, mtx, avoid) {
   const cragV = [rockGeometry(61, 'slab', 6), rockGeometry(62, 'slab', 6)], cragL = [[], []];
   const bouldV = [rockGeometry(71, 'boulder', 4), rockGeometry(72, 'boulder', 3), rockGeometry(73, 'pebble', 3)], bouldL = [[], [], []];
   const stoneV = [rockGeometry(81, 'pebble', 2), rockGeometry(82, 'boulder', 2)], stoneL = [[], []];
+  // large rocks also keep out of the breakwater corridor and the harbour entrance lane
+  const BW = [[-62, 127], [-53, 141], [-43, 155], [-32, 165], [-22.5, 170.5]];
+  const nearBreakwater = (x, z, pad) => {
+    for (let i = 0; i < BW.length - 1; i++) {
+      const [ax, az] = BW[i], [bx, bz] = BW[i + 1], sx = bx - ax, sz = bz - az;
+      const u = clamp(((x - ax) * sx + (z - az) * sz) / (sx * sx + sz * sz), 0, 1);
+      if (Math.hypot(x - ax - u * sx, z - az - u * sz) < 5 + pad) return true;
+    }
+    return false;
+  };
+  const harbourLane = (x, z, pad) => Math.abs(x) < 50 + pad && z > 110 - pad;
+  /**
+   * Seat a rock on the terrain: tilt it toward the local slope (align 0..1, capped), sink it until its whole base
+   * outline is below the ground (sampled over the footprint), then embed `emb` of its visible height.
+   * Returns the instance matrix, or null if it would hang over a drop / be mostly buried.
+   * Unit rock: base at local y = -0.3, top around +0.55 -> visible height ~0.85 * sy.
+   */
+  const qA = new THREE.Quaternion(), qY = new THREE.Quaternion(), qJ = new THREE.Quaternion(), eJ = new THREE.Euler(), nV = V3();
+  const seat = (x, z, yaw, sx, sy, sz, align, emb, jitter = 0.08, maxTilt = 0.45, maxSink = 0.6, floor = -99) => {
+    const rad = Math.max(sx, sz) * 0.85, d = Math.max(0.6, rad);
+    const h0 = islandHeight(x, z);
+    let gx = (islandHeight(x + d, z) - islandHeight(x - d, z)) / (2 * d) * align;
+    let gz = (islandHeight(x, z + d) - islandHeight(x, z - d)) / (2 * d) * align;
+    const gl = Math.hypot(gx, gz), cap = Math.tan(maxTilt);
+    if (gl > cap) { gx *= cap / gl; gz *= cap / gl; }
+    // lowest base-plane offset that keeps the base outline under the terrain (centre + two rings)
+    let base = 0, lo = h0, hi = h0;
+    for (let k = 0; k < 12; k++) {
+      const a = k / 12 * 6.283 + yaw, rr = (k & 1) ? rad : rad * 0.5, dx = Math.cos(a) * rr, dz = Math.sin(a) * rr;
+      // below `floor` the underside is hidden under the sea surface (rock rests on a wave-cut ledge at the foot)
+      const th = Math.max(floor, islandHeight(x + dx, z + dz));
+      lo = Math.min(lo, th); hi = Math.max(hi, th);
+      base = Math.min(base, th - h0 - (gx * dx + gz * dz));
+    }
+    const H = 0.85 * sy, sink = -base;
+    if (sink > maxSink * H) return null;                     // would be swallowed by the slope / hang over a drop
+    nV.set(-gx, 1, -gz).normalize();
+    qA.setFromUnitVectors(UP, nV);
+    qY.setFromAxisAngle(UP, yaw);
+    qJ.setFromEuler(eJ.set((R() - 0.5) * jitter, 0, (R() - 0.5) * jitter));
+    const q4 = qA.multiply(qY).multiply(qJ);
+    const y = h0 + base + 0.3 * sy - emb * H;
+    return { m: new THREE.Matrix4().compose(V3(x, y, z), q4, V3(sx, sy, sz)), lo, hi };
+  };
   for (let t = 0, n1 = 0, n2 = 0, n3 = 0, n4 = 0; t < 160000; t++) {
     const x = (R() - 0.5) * 480, z = (R() - 0.5) * 480;
     const h = islandHeight(x, z);
     if (h < -6 || h > 58 || avoid(x, z, 2)) continue;
     const sl = slopeAt(x, z), w = layerWeights(x, z, h, sl);
     const r = R(), yaw = R() * 6.28;
-    if (n1 < 260 && w[3] > 0.35 && h < 32 && r < 0.5) {                // cliff chunks along steep faces / sea cliffs
-      const sc = 2.5 + R() * R() * 7;
-      slabL[n1 % 3].push({ m: mtx(x, h - sc * 0.15, z, (R() - 0.5) * 0.3, yaw, (R() - 0.5) * 0.3, sc * (1 + R() * 0.6), sc * (0.6 + R() * 0.6), sc * (1 + R() * 0.5)) });
+    if (n1 < 260 && w[3] > 0.35 && h < 32 && r < 0.5) {       // cliff chunks along steep faces / sea cliffs
+      // smaller on steeper ground so they don't overhang the face
+      const sc = (2.2 + R() * R() * 5) * (1 - 0.35 * clamp(sl - 0.6, 0, 1)), sx = sc * (1 + R() * 0.45), sy = sc * (0.6 + R() * 0.5), sz = sc * (1 + R() * 0.4);
+      const rr = Math.max(sx, sz);
+      if (avoid(x, z, 2 + rr) || nearBreakwater(x, z, rr) || harbourLane(x, z, rr)) continue;
+      const s = seat(x, z, yaw, sx, sy, sz, 0.6, 0.12, 0.12, 0.5, 1.5, -1.3);
+      if (!s) continue;
+      slabL[n1 % 3].push(s);
       n1++;
     } else if (n2 < 90 && w[5] > 0.3 && r < 0.25) {                    // crag boulders / outcrops
-      const sc = 1.2 + R() * R() * 4.5;
-      cragL[n2 % 2].push({ m: mtx(x, h - sc * 0.12, z, (R() - 0.5) * 0.4, yaw, (R() - 0.5) * 0.4, sc * (0.9 + R() * 0.5), sc * (0.6 + R() * 0.6), sc * (0.9 + R() * 0.5)) });
+      const sc = 1.2 + R() * R() * 4, sx = sc * (0.9 + R() * 0.4), sy = sc * (0.6 + R() * 0.55), sz = sc * (0.9 + R() * 0.4);
+      const rr = Math.max(sx, sz);
+      if (avoid(x, z, 2 + rr) || harbourLane(x, z, rr)) continue;
+      const s = seat(x, z, yaw, sx, sy, sz, 0.6, 0.22, 0.15, 0.45, 0.85);
+      if (!s) continue;
+      cragL[n2 % 2].push(s);
       n2++;
-    } else if (n3 < 260 && h > 3 && (w[1] + w[2]) > 0.5 && r < 0.035) {  // mossy boulders in meadows and forest
-      const sc = 0.4 + R() * R() * 2.6;
-      bouldL[n3 % 3].push({ m: mtx(x, h - sc * 0.1, z, (R() - 0.5) * 0.5, yaw, (R() - 0.5) * 0.5, sc * (0.8 + R() * 0.5), sc * (0.6 + R() * 0.5), sc * (0.8 + R() * 0.5)) });
+    } else if (n3 < 260 && h > 3 && (w[1] + w[2]) > 0.5 && w[0] < 0.2 && r < 0.035) {  // mossy boulders in meadows and forest
+      const sc = 0.4 + R() * R() * 2.4, sx = sc * (0.8 + R() * 0.5), sy = sc * (0.6 + R() * 0.5), sz = sc * (0.8 + R() * 0.5);
+      if (avoid(x, z, 2 + Math.max(sx, sz))) continue;
+      const s = seat(x, z, yaw, sx, sy, sz, 0.8, 0.28, 0.3, 0.5);
+      if (!s) continue;
+      bouldL[n3 % 3].push(s);
       n3++;
-    } else if (n4 < 1100 && h > -2 && h < 3.2 && (w[0] + w[4]) > 0.4 && r < 0.45 && !(Math.abs(x) < 34 && z > 88)) { // beach stones
+    } else if (n4 < 1100 && h > -2 && h < 3.2 && (w[0] + w[4]) > 0.4 && r < 0.45 && !(Math.abs(x) < 34 && z > 88) && !nearBreakwater(x, z, 0)) { // beach stones
       const sc = 0.1 + R() * R() * 0.65;
-      stoneL[n4 % 2].push({ m: mtx(x, h - sc * 0.05, z, (R() - 0.5) * 0.4, yaw, (R() - 0.5) * 0.4, sc * (0.8 + R() * 0.6), sc * (0.5 + R() * 0.4), sc * (0.8 + R() * 0.6)) });
+      const s = seat(x, z, yaw, sc * (0.8 + R() * 0.6), sc * (0.5 + R() * 0.4), sc * (0.8 + R() * 0.6), 0.9, 0.3, 0.4, 0.6);
+      if (!s) continue;
+      stoneL[n4 % 2].push(s);
       n4++;
     }
     if (n1 >= 260 && n2 >= 90 && n3 >= 260 && n4 >= 1100) break;
@@ -827,7 +889,7 @@ function populateIsland(g, R, mtx, avoid) {
     const w = layerWeights(x, z, h, slopeAt(x, z));
     if (w[0] < 0.6) continue;
     const sc = 0.8 + R() * 0.5;
-    driftL[n % 3].push({ m: mtx(x, h - 0.08, z, (R() - 0.5) * 0.08, R() * 6.28, (R() - 0.5) * 0.08, sc, sc, sc) });
+    driftL[n % 3].push({ m: mtx(x, low(x, z, 1.4, h) - 0.1, z, (R() - 0.5) * 0.08, R() * 6.28, (R() - 0.5) * 0.08, sc, sc, sc) });
     n++;
   }
   driftV.forEach((geo, i) => Veg.lodInstancesN(g, [[{ geo, mat: Veg.VegMat.driftwood() }]], driftL[i], [], 150));
@@ -850,9 +912,9 @@ export function createIsland() {
   // lighthouse spot (east rocky point)
   const la = -0.25; let lr = 120;
   for (let r = 120; r < 240; r++) if (islandHeight(r * Math.cos(la), r * Math.sin(la)) > 2.5) lr = r;
-  lr -= 3;
+  lr -= 10;                                   // keep the plinth + base rocks back from the cliff edge
   const lx = lr * Math.cos(la), lz = lr * Math.sin(la);
-  const avoid = (x, z, pad = 0) => (Math.abs(x) < 46 + pad && z > 76 - pad) || Math.hypot(x - lx, z - lz) < 10 + pad;
+  const avoid = (x, z, pad = 0) => (Math.abs(x) < 46 + pad && z > 76 - pad) || Math.hypot(x - lx, z - lz) < 15 + pad;   // clearing around the lighthouse
 
   const R = rng(1337), q = new THREE.Quaternion(), e = new THREE.Euler(), s = V3();
   const mtx = (x, y, z, rx, ry, rz, sx, sy, sz) => new THREE.Matrix4().compose(V3(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), s.set(sx, sy, sz));
@@ -863,7 +925,10 @@ export function createIsland() {
 
   // ---- lighthouse ----
   const lh = buildLighthouse(rockV);
-  lh.position.set(lx, islandHeight(lx, lz), lz);
+  // plinth rests on the lowest ground under its footprint (never overhangs a dip)
+  let lhY = islandHeight(lx, lz);
+  for (let k = 0; k < 8; k++) lhY = Math.min(lhY, islandHeight(lx + Math.cos(k * 0.785) * 3, lz + Math.sin(k * 0.785) * 3));
+  lh.position.set(lx, lhY, lz);
   g.add(lh);
   g.userData.lampLight = lh.userData.lampLight;
   g.userData.lampMaterial = lh.userData.lampMaterial;

@@ -142,8 +142,15 @@ export function createSeabed(heightFn) {
     const h = heightFn(x, z);
     if (h > -0.8 || h < -16 || inPort(x, z)) continue;
     const sc = (0.3 + R() * R() * 2.2) * (h < -8 ? 1.6 : 1);
-    p.set(x, h - sc * 0.25, z); e.set((R() - 0.5) * 0.6, R() * 6.28, (R() - 0.5) * 0.6);
     s.set(sc * (0.8 + R() * 0.6), sc * (0.5 + R() * 0.5), sc * (0.8 + R() * 0.6));
+    // sit on the lowest ground under the footprint (no floating downhill edge)
+    const rr = Math.max(s.x, s.z) * 0.8;
+    const lo = Math.min(h, heightFn(x + rr, z), heightFn(x - rr, z), heightFn(x, z + rr), heightFn(x, z - rr));
+    // keep the top (~0.8 * sy above the centre) well below the surface
+    const maxSy = (-0.6 - lo) / 0.8;
+    if (s.y > maxSy) { const k = Math.max(0.15, maxSy / s.y); s.multiplyScalar(k); }
+    p.set(x, lo, z); e.set((R() - 0.5) * 0.6, R() * 6.28, (R() - 0.5) * 0.6);
+    if (p.y + s.y * 0.8 > -0.5) continue;
     rocks[(R() * 3) | 0].push(mtx.compose(p, qt.setFromEuler(e), s).clone());
   }
   for (let t = 0; t < 60000 && weeds[0].length + weeds[1].length < 1400; t++) {
