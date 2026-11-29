@@ -4,6 +4,7 @@
 // so the outer ring fades into the terrain without a visible seam.
 import * as THREE from 'three';
 import { MEADOW_GLSL } from './nature/meadow.js';
+import { shellGrass } from './grassshell.js';
 
 const RECT = [-320, -320, 640];
 const ISLAND_R = 240; // rings are skipped entirely when the camera is far from the island
@@ -169,14 +170,13 @@ export class GrassField {
       uGWind: { value: 4 }, uGWindDir: { value: new THREE.Vector2(1, 0) },
     };
     this.group = new THREE.Group();
-    this.near = ring(mask, { spacing: 0.16, radius: 20, inner: 0, hMul: 1.0, blades: 3, seg: 3, flowers: 1, wMul: 1.3 }, this.shared);
-    this.far = ring(mask, { spacing: 0.42, radius: 60, inner: 17, hMul: 1.15, blades: 3, seg: 2, flowers: 1, wMul: 1.7 }, this.shared);
-    this.far2 = ring(mask, { spacing: 1.2, radius: 150, inner: 54, hMul: 1.35, blades: 2, seg: 1, wMul: 3.4 }, this.shared);
-    this.group.add(this.near, this.far, this.far2);
+    this.near = ring(mask, { spacing: 0.16, radius: 20, inner: 0, hMul: 1.0, blades: 3, seg: 3, flowers: 0, wMul: 1.3 }, this.shared);
+    this.far = shellGrass(mask, RECT, { size: 270, seg: 180, layers: 10, inner: 15, radius: 130, density: 5.0 }, this.shared);
+    this.group.add(this.near, this.far);
     this.quality = 1;
     scene.add(this.group);
   }
-  get meshes() { return [this.near, this.far, this.far2]; }
+  get meshes() { return [this.near, this.far]; }
   setQuality(level) { this.quality = level; }
   update(dt, camera, wind, windAngle) {
     const s = this.shared;
@@ -187,7 +187,6 @@ export class GrassField {
     // distance-based ring culling (camera far out at sea or high up)
     const p = camera.position, dIsl = Math.hypot(p.x, p.z) - ISLAND_R, alt = p.y;
     this.near.visible = dIsl < 22 && alt < 60;
-    this.far.visible = this.quality > 0 && dIsl < 68 && alt < 120;
-    this.far2.visible = this.quality > 0 && dIsl < 200 && alt < 250;
+    this.far.visible = this.quality > 0 && dIsl < 135 && alt < 200;
   }
 }

@@ -363,13 +363,14 @@ export function lodInstances(group, parts0, parts1, list, dist = 110) {
   const box = new THREE.Box3().setFromPoints(pos.length ? pos : [V3()]);
   const sph = box.getBoundingSphere(new THREE.Sphere()); sph.radius += 25;
   for (const im of [...set.near, ...set.far]) im.boundingSphere = sph.clone();
+  for (const im of set.far) im.castShadow = false;   // perf: distant trees cast no shadows
   LODS.push(set);
   updateSet(set, 0, 0, true);
   return set;
 }
 
 function updateSet(set, cx, cz, force) {
-  const d2 = set.dist * set.dist;
+  const d2 = (set.dist * 0.7) * (set.dist * 0.7);   // perf: switch to the far version sooner
   let changed = force;
   const fl = set.flags;
   for (let i = 0; i < set.pos.length; i++) {
