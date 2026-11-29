@@ -653,7 +653,8 @@ export class Ocean {
 
     if (this.fft) {
       try {
-        this.fft.update(dt, { wind: this.wind, windAngle: this.windAngle, scale: this.scale, choppiness: 1.0 + THREE.MathUtils.clamp((this.wind - 5) / 25, 0, 1) * 0.4 });
+        // stronger contrast between calm and rough weather (calm smaller, storms bigger)
+        this.fft.update(dt, { wind: this.wind, windAngle: this.windAngle, scale: Math.pow(Math.max(this.scale, 0), 1.3) * 1.05, choppiness: 1.0 + THREE.MathUtils.clamp((this.wind - 5) / 25, 0, 1) * 0.55 });
         const ok = this._bindFFT() && this.fft.supported !== false && this.fft.cpuReady !== false;
         this._setFFT(ok);
         if (ok) {
