@@ -45,10 +45,12 @@ float terrainH(vec2 xz) {
   float h = textureLod(uTerrain, clamp(tuv, 0.0, 1.0), 0.0).r;
   return mix(h, -90.0, smoothstep(0.4, 0.5, edge));
 }
-// island shelter (lee of the island + harbour cove) on top of shallow-water attenuation
+// island shelter (lee of the island + harbour cove): smooth, weather-aware amplitude scale.
+// uShelterK = how much the waves must shrink so the sheltered zone stays at ~1 m (1 in calm weather).
+uniform float uShelterK;
 float shelterF(vec2 xz) {
-  float s = mix(0.4, 1.0, smoothstep(250.0, 650.0, length(xz)));
-  float hb = mix(0.3, 1.0, smoothstep(40.0, 130.0, length(xz - vec2(0.0, 150.0))));
+  float s = mix(min(0.35, uShelterK), 1.0, smoothstep(250.0, 900.0, length(xz)));
+  float hb = mix(min(0.25, uShelterK * 0.6), 1.0, smoothstep(40.0, 160.0, length(xz - vec2(0.0, 150.0))));
   return min(s, hb);
 }
 float shoalF(vec2 xz) { return mix(0.25, 1.0, smoothstep(0.3, 6.0, -terrainH(xz))) * shelterF(xz); }
@@ -515,6 +517,7 @@ ${fftBlock}
   // thin long lines of old foam aligned with the wind
   float sl = texture(uFoam, vec2(fuv.x / 70.0 - uTime * 0.01, fuv.y / 1.6)).g;
   float streakLine = 0.0 * sl; // thin wind lines removed (looked like stripes)
+  cov *= smoothstep(0.2, 0.75, shelterF(p));   // sheltered water near the island: little whitecapping
   float covT = sat(cov + streakZone * 0.08 * cov + shoreC + wake * 1.1);
   // lace pattern, stretched along the wind and drifting with it
   float lace1 = texture(uFoam, vec2(fuv.x * 0.55 - tdrift, fuv.y) / 8.5).r;
@@ -628,7 +631,7 @@ export class Ocean {
     const sh = opts.shared || {};
     this.uniforms = {
       ...sh,
-      uTime: { value: 0 }, uQ: { value: this.Q }, uWaveH: { value: 1 }, uFoamThr: { value: 0.8 }, uFoamRange: { value: 0.1 }, uFoamAmt: { value: 1 }, uDetailA: { value: 0.05 }, uDetailVar: { value: 0.3 }, uFFTVar: { value: new THREE.Vector3() },
+      uTime: { value: 0 }, uQ: { value: this.Q }, uWaveH: { value: 1 }, uShelterK: { value: 1 }, uFoamThr: { value: 0.8 }, uFoamRange: { value: 0.1 }, uFoamAmt: { value: 1 }, uDetailA: { value: 0.05 }, uDetailVar: { value: 0.3 }, uFFTVar: { value: new THREE.Vector3() },
       uWind: { value: 5 }, uRain: { value: 0 }, uFlash: { value: 0 }, uFogDensity: { value: 0.0003 },
       uReflOn: { value: 0 }, tRefrColor: { value: null }, tRefrDepth: { value: null }, uRefrOn: { value: 0 },
       uRes: { value: new THREE.Vector2(1, 1) }, uInvProj: { value: new THREE.Matrix4() }, uCamWorld: { value: new THREE.Matrix4() },
@@ -761,6 +764,8 @@ export class Ocean {
       }
     }
     this.uniforms.uWaveH.value = this.fftOn ? Math.max(0.05, this._hRms * 1.6) : Math.max(0.05, this.ampSum * 0.35);
+    this._shelterK = Math.min(1, 0.9 / Math.max(this.uniforms.uWaveH.value, 0.05));
+    this.uniforms.uShelterK.value = this._shelterK;
   }
 
   // slope / height variance of the FFT cascades: small sync readback (96^2 texels of one cascade
@@ -938,7 +943,9 @@ export class Ocean {
       h = (a + (b - a) * tz) * (1 - t) - 90 * t;
     }
     const ss = THREE.MathUtils.smoothstep, r = Math.hypot(x, z), rh = Math.hypot(x, z - 150);
-    const shelter = Math.min(0.4 + 0.6 * ss(r, 250, 650), 0.3 + 0.7 * ss(rh, 40, 130));
+    const k = this._shelterK ?? 1;
+    const nI = Math.min(0.35, k), nH = Math.min(0.25, k * 0.6);
+    const shelter = Math.min(nI + (1 - nI) * ss(r, 250, 900), nH + (1 - nH) * ss(rh, 40, 160));
     return (0.25 + 0.75 * ss(-h, 0.3, 6.0)) * shelter;
   }
 
