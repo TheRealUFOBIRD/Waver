@@ -186,14 +186,14 @@ function seg(a, b, r0, r1, sides) {
    --------------------------------------------------------------------- */
 export function buildConifer(seed, H, lod = 0) {
   const R = rng(seed), C = new Cards(), bark = [];
-  const far = lod > 0;
+  const far = lod >= 2, mid = lod === 1;
   const r0 = 0.12 + H * 0.014;
-  const trunk = new THREE.CylinderGeometry(0.03, r0, H + 0.5, far ? 5 : 9, far ? 1 : 4, true);
+  const trunk = new THREE.CylinderGeometry(0.03, r0, H + 0.5, far ? 5 : mid ? 6 : 8, far || mid ? 1 : 3, true);
   cylUV(trunk, far ? 1 : 2, (H + 0.5) / 1.6); trunk.translate(0, (H + 0.5) / 2 - 0.5, 0);
   bark.push(trunk);
-  if (!far) { const fl = new THREE.CylinderGeometry(r0 * 0.95, r0 * 1.7, 0.7, 9, 1, true); cylUV(fl, 2, 0.5); fl.translate(0, -0.15, 0); bark.push(fl); }
+  if (!far && !mid) { const fl = new THREE.CylinderGeometry(r0 * 0.95, r0 * 1.7, 0.7, 9, 1, true); cylUV(fl, 2, 0.5); fl.translate(0, -0.15, 0); bark.push(fl); }
   const c0 = H * (0.05 + R() * 0.1);                     // crown base
-  const levels = far ? Math.max(5, Math.round(H * 0.5)) : Math.round(H * 1.25);
+  const levels = far ? Math.max(5, Math.round(H * 0.5)) : mid ? Math.max(6, Math.round(H * 0.72)) : Math.round(H * 1.0);
   const width = 0.3 + R() * 0.08;                         // crown radius / height
   const cy = c0 + (H - c0) * 0.35;
   const nrm = (q) => V3(q.x, (q.y - cy) * 0.45 + 0.55 * (H * width), q.z).normalize();
@@ -201,7 +201,7 @@ export function buildConifer(seed, H, lod = 0) {
     const y = c0 + (H - c0 - 0.6) * (l / levels) + (R() - 0.5) * (far ? 0.6 : 0.3);
     const f = 1 - (y - c0) / (H - c0);                     // 1 at bottom, 0 at top
     const Lb = 0.35 + H * width * Math.pow(f, 0.85) * (0.85 + R() * 0.3);
-    const nb = far ? 4 + (R() < 0.5 ? 1 : 0) : 5 + Math.floor(R() * 3);
+    const nb = far ? 4 + (R() < 0.5 ? 1 : 0) : mid ? 4 + (R() < 0.6 ? 1 : 0) : 5 + Math.floor(R() * 2);
     const a0 = R() * 6.28;
     for (let b = 0; b < nb; b++) {
       const az = a0 + (b / nb) * 6.28 + (R() - 0.5) * 0.6;
@@ -209,12 +209,12 @@ export function buildConifer(seed, H, lod = 0) {
       const D = V3(Math.cos(az) * Math.cos(droop), Math.sin(droop), Math.sin(az) * Math.cos(droop));
       const S = V3().crossVectors(D, UP).normalize();
       const B = V3(0, y, 0);
-      if (!far && f > 0.4 && R() < 0.5) bark.push(seg(B, B.clone().addScaledVector(D, Lb * 0.7), 0.012 + 0.012 * Lb, 0.006, 3));
+      if (!far && !mid && f > 0.4 && R() < 0.5) bark.push(seg(B, B.clone().addScaledVector(D, Lb * 0.7), 0.012 + 0.012 * Lb, 0.006, 3));
       // sprigs along the branch; the last one at the tip points outward
-      const nS = far ? (Lb > 1.6 ? 2 : 1) : Math.max(1, Math.min(4, Math.round(Lb / 0.55)));
+      const nS = far ? (Lb > 1.6 ? 2 : 1) : Math.max(1, Math.min(mid ? 2 : 3, Math.round(Lb / (mid ? 0.8 : 0.6))));
       for (let k = 0; k < nS; k++) {
         const big = FIR_BIG[(R() * FIR_BIG.length) | 0];
-        const L = far ? Math.max(1.0, Lb * (nS > 1 ? 0.62 : 1.05)) : Math.min(1.6, 0.6 + Lb * 0.45) * (0.85 + R() * 0.3);
+        const L = far ? Math.max(1.0, Lb * (nS > 1 ? 0.62 : 1.05)) : mid ? Math.min(1.9, 0.8 + Lb * 0.55) * (0.9 + R() * 0.2) : Math.min(1.6, 0.6 + Lb * 0.45) * (0.85 + R() * 0.3);
         const t = nS === 1 ? Math.max(0, Lb - L) * 0.6 : (k / (nS - 1)) * Math.max(0, Lb - L * 0.9);
         const base = B.clone().addScaledVector(D, t + (far ? 0 : 0.05));
         // sprig plane: mostly horizontal, slight roll; tip curls slightly up
@@ -228,7 +228,7 @@ export function buildConifer(seed, H, lod = 0) {
           C.sprig(base, Dk, Sk2, L, L * big.asp * 1.7, FIR_BIG[(R() * FIR_BIG.length) | 0].uv, nrm, Math.min(1, aoBase), Math.min(1, aoBase + 0.35));
           continue;
         }
-        for (let fsx = 0; fsx < 2; fsx++) if (R() < 0.6) {                         // side fill sprig, tilted up
+        if (!mid) for (let fsx = 0; fsx < 2; fsx++) if (R() < 0.35) {                         // side fill sprig, tilted up
           const sm = FIR_SMALL[(R() * FIR_SMALL.length) | 0];
           const Ds = D.clone().applyAxisAngle(UP, (R() - 0.5) * 1.4).addScaledVector(UP, 0.5).normalize();
           const Ss = V3().crossVectors(Ds, UP).normalize();
@@ -252,13 +252,13 @@ export function buildConifer(seed, H, lod = 0) {
    --------------------------------------------------------------------- */
 export function buildBroadleaf(seed, H, lod = 0) {
   const R = rng(seed), bark = [], C = new Cards(), tips = [];
-  const far = lod > 0;
+  const far = lod >= 2, mid = lod === 1;
   const r0 = 0.15 + H * 0.013;
   const top = V3((R() - 0.5) * 0.6, H * 0.38, (R() - 0.5) * 0.6);
   bark.push(seg(V3(0, -0.4, 0), top, r0, r0 * 0.75, far ? 5 : 9));
   const grow = (p, dir, len, r, depth) => {
     const end = p.clone().addScaledVector(dir, len);
-    if (!far || depth > 1) bark.push(seg(p, end, r, r * 0.68, depth > 1 ? (far ? 4 : 6) : 3));
+    if ((!far && !mid) || depth > 1) bark.push(seg(p, end, r, r * 0.68, depth > 1 ? (far || mid ? 4 : 6) : 3));
     if (depth === 0) { tips.push(end); return; }
     const n = depth === 3 ? 4 : 2 + (R() < 0.5 ? 1 : 0);
     for (let i = 0; i < n; i++) {
@@ -270,11 +270,11 @@ export function buildBroadleaf(seed, H, lod = 0) {
   grow(top, V3(0, 1, 0), H * 0.2, r0 * 0.75, 3);
   const cc = V3(0, H * 0.66, 0);
   const nrm = (q) => V3().subVectors(q, cc).multiply(V3(1, 0.8, 1)).add(V3(0, H * 0.12, 0)).normalize();
-  const per = far ? 2 : 6, full = [0, 0, 1, 1];
+  const per = far ? 2 : mid ? 3 : 4, full = [0, 0, 1, 1];
   for (const t of tips) {
     for (let k = 0; k < per; k++) {
       const c = t.clone().add(V3((R() - 0.5) * 1.6, (R() - 0.35) * 1.1, (R() - 0.5) * 1.6));
-      const s = (far ? 2.3 : 1.3) + R() * 0.6;
+      const s = (far ? 2.3 : mid ? 1.8 : 1.45) + R() * 0.6;
       const D = V3(R() - 0.5, (R() - 0.2) * 0.8, R() - 0.5).normalize();
       const S = V3().crossVectors(D, V3(R() - 0.5, R() - 0.5, R() - 0.5).normalize()).normalize();
       const dc = c.distanceTo(cc) / (H * 0.4);
@@ -340,22 +340,20 @@ function planarUV(g) {
 }
 
 /* ---------------------------------------------------------------------
-   distance LOD for instanced vegetation
+   distance LOD for instanced vegetation: N levels, dithered crossfade between neighbours
    --------------------------------------------------------------------- */
 const LODS = [];
 let lastLod = -1e9;
+const FADE_W = 9;    // half-width of each crossfade band (m)
+const MARGIN = 10;   // extra membership margin (LOD lists update every 150 ms)
 
-/**
- * parts0/parts1: [{ geo, mat, cast }] (near / far representation), list: [{ m: Matrix4, c?: Color }].
- * Adds the InstancedMeshes to `group`; matrices are re-partitioned by camera distance.
- */
-const FADE_W = 14;   // half-width of the crossfade band (m)
-function lodFadeMaterial(mat, side, dist) {
+// level visible between lo and hi (crossfading over lo±W / hi±W); lo/hi < 0 = open end
+function lodFadeMaterial(mat, lo, hi) {
   const m = mat.clone();
   const base = mat.onBeforeCompile, baseKey = mat.customProgramCacheKey ? mat.customProgramCacheKey() : '';
   m.onBeforeCompile = (sh, r) => {
     if (base) base.call(m, sh, r);
-    sh.uniforms.uLodD = { value: dist }; sh.uniforms.uLodW = { value: FADE_W };
+    sh.uniforms.uLodLo = { value: lo }; sh.uniforms.uLodHi = { value: hi }; sh.uniforms.uLodW = { value: FADE_W };
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vLodP;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -365,59 +363,72 @@ function lodFadeMaterial(mat, side, dist) {
   vLodP = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 #endif`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vLodP; uniform float uLodD, uLodW;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vLodP; uniform float uLodLo, uLodHi, uLodW;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 {
-  float lt = smoothstep(uLodD - uLodW, uLodD + uLodW, length(vLodP.xz - cameraPosition.xz));
+  float ld = length(vLodP.xz - cameraPosition.xz);
   float dz = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-  if (${side ? 'dz > lt' : 'dz <= lt'}) discard;
+  if (uLodLo >= 0.0 && dz > smoothstep(uLodLo - uLodW, uLodLo + uLodW, ld)) discard;   // fading in
+  if (uLodHi >= 0.0 && dz <= smoothstep(uLodHi - uLodW, uLodHi + uLodW, ld)) discard;  // fading out
 }`);
   };
-  m.customProgramCacheKey = () => baseKey + '|lodfade' + side;
+  m.customProgramCacheKey = () => baseKey + '|lodN';
   return m;
 }
 
-export function lodInstances(group, parts0, parts1, list, dist = 110) {
-  dist *= 0.7;   // perf: switch to the far version sooner
+/**
+ * levels: [[{ geo, mat, cast?, tint? }, ...], ...] from most to least detailed.
+ * dists: switch distances between consecutive levels (length = levels.length - 1); the last level
+ * ends at `endDist` (fades out) or never (endDist <= 0).
+ */
+export function lodInstancesN(group, levels, list, dists, endDist = -1) {
   const pos = list.map((e) => new THREE.Vector3().setFromMatrixPosition(e.m));
-  const mk = (p, side) => {
-    const im = new THREE.InstancedMesh(p.geo, lodFadeMaterial(p.mat, side, dist), Math.max(1, list.length));
-    im.count = 0; im.castShadow = p.cast !== false; im.receiveShadow = true;
-    if (p.tint !== false && list.some((e) => e.c)) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, list.length) * 3).fill(1), 3);
-    group.add(im);
-    return im;
-  };
-  const set = { list, pos, near: parts0.map((p) => mk(p, 0)), far: parts1.map((p) => mk(p, 1)), dist, flags: new Uint8Array(list.length).fill(2) };
-  // bounding sphere covering all instances (frustum culling of the whole set)
   const box = new THREE.Box3().setFromPoints(pos.length ? pos : [V3()]);
   const sph = box.getBoundingSphere(new THREE.Sphere()); sph.radius += 25;
-  for (const im of [...set.near, ...set.far]) im.boundingSphere = sph.clone();
-  for (const im of set.far) im.castShadow = false;   // perf: distant trees cast no shadows
+  const lv = levels.map((parts, i) => {
+    const lo = i > 0 ? dists[i - 1] : -1, hi = i < dists.length ? dists[i] : endDist;
+    const meshes = parts.map((p) => {
+      const im = new THREE.InstancedMesh(p.geo, lodFadeMaterial(p.mat, lo, hi), Math.max(1, list.length));
+      im.count = 0; im.castShadow = p.cast !== false; im.receiveShadow = true;
+      if (p.tint !== false && list.some((e) => e.c)) im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, list.length) * 3).fill(1), 3);
+      im.boundingSphere = sph.clone();
+      group.add(im);
+      return im;
+    });
+    const a = lo < 0 ? -1 : Math.max(0, lo - FADE_W - MARGIN), b = hi < 0 ? -1 : hi + FADE_W + MARGIN;
+    return { meshes, a2: a < 0 ? -1 : a * a, b2: b < 0 ? -1 : b * b };
+  });
+  const set = { list, pos, lv, mask: new Uint8Array(list.length).fill(255) };
   LODS.push(set);
   updateSet(set, 0, 0, true);
   return set;
 }
 
+/** Backwards-compatible 2-level form. */
+export function lodInstances(group, parts0, parts1, list, dist = 110) {
+  return parts1.length ? lodInstancesN(group, [parts0, parts1], list, [dist * 0.7]) : lodInstancesN(group, [parts0], list, [], dist * 0.7);
+}
+
 function updateSet(set, cx, cz, force) {
-  const dIn = set.dist - FADE_W - 8, dOut = set.dist + FADE_W + 8;
-  const dIn2 = dIn * dIn, dOut2 = dOut * dOut;
   let changed = force;
-  const fl = set.flags;
+  const mk = set.mask, L = set.lv;
   for (let i = 0; i < set.pos.length; i++) {
-    const p = set.pos[i], dx = p.x - cx, dz = p.z - cz;
-    const q = dx * dx + dz * dz;
-    const f = q < dIn2 ? 0 : q > dOut2 ? 1 : 2;
-    if (fl[i] !== f) { fl[i] = f; changed = true; }
+    const p = set.pos[i], dx = p.x - cx, dz = p.z - cz, q = dx * dx + dz * dz;
+    let bits = 0;
+    for (let k = 0; k < L.length; k++) if ((L[k].a2 < 0 || q >= L[k].a2) && (L[k].b2 < 0 || q <= L[k].b2)) bits |= 1 << k;
+    if (mk[i] !== bits) { mk[i] = bits; changed = true; }
   }
   if (!changed) return;
-  let n0 = 0, n1 = 0;
+  const n = L.map(() => 0);
   for (let i = 0; i < set.list.length; i++) {
     const e = set.list[i];
-    if (fl[i] !== 1) { const idx = n0++; for (const im of set.near) { im.setMatrixAt(idx, e.m); if (e.c && im.instanceColor) im.setColorAt(idx, e.c); } }
-    if (fl[i] !== 0) { const idx = n1++; for (const im of set.far) { im.setMatrixAt(idx, e.m); if (e.c && im.instanceColor) im.setColorAt(idx, e.c); } }
+    for (let k = 0; k < L.length; k++) {
+      if (!(mk[i] & (1 << k))) continue;
+      const idx = n[k]++;
+      for (const im of L[k].meshes) { im.setMatrixAt(idx, e.m); if (e.c && im.instanceColor) im.setColorAt(idx, e.c); }
+    }
   }
-  for (const im of set.near) { im.count = n0; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
-  for (const im of set.far) { im.count = n1; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
+  L.forEach((l, k) => { for (const im of l.meshes) { im.count = n[k]; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; } });
 }
 
 /** Call from any per-frame render hook (e.g. terrain.onBeforeRender). Throttled. */

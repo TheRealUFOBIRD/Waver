@@ -723,9 +723,9 @@ function populateIsland(g, R, mtx, avoid) {
 
   // ---- conifer forest (jittered grid, clustered by the forest field) ----
   const CON = [[11, 19], [12, 16], [13, 13.5], [14, 10], [15, 6.5]];   // seed, height
-  const conV = CON.map(([sd, H]) => ({ n: Veg.buildConifer(sd, H, 0), f: Veg.buildConifer(sd, H, 1) }));
+  const conV = CON.map(([sd, H]) => ({ n: Veg.buildConifer(sd, H, 0), m: Veg.buildConifer(sd, H, 1), f: Veg.buildConifer(sd, H, 2) }));
   const conL = CON.map(() => []);
-  const brdV = [[21, 11], [22, 9], [23, 7]].map(([sd, H]) => ({ n: Veg.buildBroadleaf(sd, H, 0), f: Veg.buildBroadleaf(sd, H, 1) }));
+  const brdV = [[21, 11], [22, 9], [23, 7]].map(([sd, H]) => ({ n: Veg.buildBroadleaf(sd, H, 0), m: Veg.buildBroadleaf(sd, H, 1), f: Veg.buildBroadleaf(sd, H, 2) }));
   const brdL = brdV.map(() => []);
   const SP = 3.5;
   for (let gx = -235; gx < 235; gx += SP) for (let gz = -235; gz < 235; gz += SP) {
@@ -752,10 +752,14 @@ function populateIsland(g, R, mtx, avoid) {
     }
   }
   const fir = Veg.VegMat.fir(), lvs = Veg.VegMat.leaves(), bark = Veg.VegMat.bark();
-  conV.forEach((v, i) => Veg.lodInstances(g, [{ geo: v.n.bark, mat: bark, tint: false }, { geo: v.n.leaves, mat: fir }],
-    [{ geo: v.f.bark, mat: bark, tint: false }, { geo: v.f.leaves, mat: fir }], conL[i], 125));
-  brdV.forEach((v, i) => Veg.lodInstances(g, [{ geo: v.n.bark, mat: bark, tint: false }, { geo: v.n.leaves, mat: lvs }],
-    [{ geo: v.f.bark, mat: bark, tint: false }, { geo: v.f.leaves, mat: lvs }], brdL[i], 110));
+  // 3 LOD levels: full < 25 m, medium < 70 m, crossed cards beyond (dithered crossfades, far level casts no shadow)
+  const lvls = (v, leafMat) => [
+    [{ geo: v.n.bark, mat: bark, tint: false }, { geo: v.n.leaves, mat: leafMat }],
+    [{ geo: v.m.bark, mat: bark, tint: false }, { geo: v.m.leaves, mat: leafMat }],
+    [{ geo: v.f.bark, mat: bark, tint: false, cast: false }, { geo: v.f.leaves, mat: leafMat, cast: false }],
+  ];
+  conV.forEach((v, i) => Veg.lodInstancesN(g, lvls(v, fir), conL[i], [25, 70]));
+  brdV.forEach((v, i) => Veg.lodInstancesN(g, lvls(v, lvs), brdL[i], [25, 65]));
 
   // ---- shrubs (forest edges, meadows, cliff tops) and ferns (forest floor) ----
   const bushV = [Veg.buildBush(31, 22), Veg.buildBush(32, 16), Veg.buildBush(33, 12)], bushL = [[], [], []];

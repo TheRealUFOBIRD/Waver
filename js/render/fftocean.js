@@ -267,8 +267,8 @@ export class FFTOcean {
     this.swellAmount = opts.swellAmount ?? 1;    // multiplier on the swell share
     this.seed = opts.seed ?? 1337;
     this.cutoff = opts.cutoff ?? 0.008;          // m, capillary damping length
-    this.foamDecay = opts.foamDecay ?? 0.55;     // 1/s
-    this.foamGain = opts.foamGain ?? 1.6;
+    this.foamDecay = opts.foamDecay ?? 1.1;     // 1/s
+    this.foamGain = opts.foamGain ?? 1.0;
     this.foamBias = null;                        // null = derived from wind
     this.cpuCascades = Math.min(C, opts.cpuCascades ?? 2);
     this.time = 0;
@@ -432,7 +432,7 @@ export class FFTOcean {
     ua.uIn0.value = this._pp[src].texture[0]; ua.uIn1.value = this._pp[src].texture[1];
     ua.uLambda.value = choppiness; ua.uDt.value = Math.min(dt, 0.1);
     ua.uFoamDecay.value = this.foamDecay; ua.uFoamGain.value = this.foamGain;
-    ua.uFoamBias.value = this.foamBias ?? Math.min(0.95, Math.max(0.3, 0.3 + wind * 0.035));
+    ua.uFoamBias.value = this.foamBias ?? Math.min(0.62, Math.max(0.3, 0.3 + wind * 0.012));
     for (let c = 0; c < C; c++) {
       ua.uC.value = c; ua.uFoamPrev.value = this._foam[c][fi].texture;
       this._pass(this._mAsm, this._out[c]);

@@ -609,7 +609,7 @@ export class Ocean {
     this.windAngle = 0.6;
     this.wind = 5;
     this.Q = 0.7;
-    this.foamTune = [0.6, 0.3, 0.12];   // FFT whitecaps: full-white Jacobian at calm, + growth with wind, lace band
+    this.foamTune = [0.42, 0.06, 0.1];   // FFT whitecaps: full-white Jacobian at calm, + growth with wind, lace band
     this.allWaves = GERSTNER.map(() => new THREE.Vector4());
     this.waves = this.allWaves.slice(0, NSPRAY);
     this.wake = Array.from({ length: WAKE_N }, () => new THREE.Vector4());
@@ -741,7 +741,7 @@ export class Ocean {
     if (this.fft) {
       try {
         // stronger contrast between calm and rough weather (calm smaller, storms bigger)
-        this.fft.update(dt, { wind: this.wind, windAngle: this.windAngle, scale: Math.pow(Math.max(this.scale, 0), 1.3) * 1.05, choppiness: 1.0 + THREE.MathUtils.clamp((this.wind - 5) / 25, 0, 1) * 0.55 });
+        this.fft.update(dt, { wind: this.wind, windAngle: this.windAngle, scale: Math.pow(Math.max(this.scale, 0), 1.3) * 1.05, choppiness: 1.0 + THREE.MathUtils.clamp((this.wind - 5) / 25, 0, 1) * 0.3 });
         const ok = this._bindFFT() && this.fft.supported !== false && this.fft.cpuReady !== false;
         this._setFFT(ok);
         if (ok) {
