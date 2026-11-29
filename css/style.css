@@ -431,3 +431,12 @@ kbd { background: var(--btn); color: #fff; border-color: var(--edge); box-shadow
   filter: drop-shadow(0 1px 1px #000); transition: transform 0.08s linear;
 }
 .compass .ship-mark.edge { opacity: 0.45; }
+
+/* admin: performance readout */
+.admin .perf-row { display: flex; align-items: baseline; gap: 0.4em; }
+.admin .pf-fps { font-family: var(--serif); font-weight: 900; font-size: 2.1em; line-height: 1; color: #fff; text-shadow: 0 2px 0 #000; }
+.admin .pf-fps.good { color: #9fd39f; } .admin .pf-fps.ok { color: #f0c870; } .admin .pf-fps.bad { color: #f08a7a; }
+.admin .pf-unit { font-family: var(--sc); font-weight: 700; color: var(--muted); }
+.admin .pf-ms { margin-left: auto; font-family: var(--serif); color: var(--text); }
+.admin .perf-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 0.2em 0.8em; margin-top: 0.45em; font-size: 0.82em; color: var(--muted); font-family: var(--sc); }
+.admin .perf-stats b { color: #fff; font-family: var(--serif); font-weight: 700; margin-left: 0.3em; }

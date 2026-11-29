@@ -138,6 +138,10 @@ function buildAdmin() {
   const ws = opts.weathers || ['Sunny', 'Clouded', 'Mixed', 'Rainy', 'Stormy', 'Thunderstorm', 'Hurricane'];
   a.innerHTML = `
     <div class="admin-head"><h2>Admin</h2><button class="x" data-c="close" title="Close">&times;</button></div>
+    <section class="perf"><h4>Performance</h4>
+      <div class="perf-row"><span class="pf-fps">--</span><span class="pf-unit">FPS</span><span class="pf-ms">-- ms</span></div>
+      <div class="perf-stats"><span>Scale <b class="pf-scale">--</b></span><span>Quality <b class="pf-q">--</b></span><span>Draws <b class="pf-calls">--</b></span><span>Tris <b class="pf-tris">--</b></span></div>
+    </section>
     <section><h4>Weather</h4><div class="grid">${ws.map(w => `<button class="abtn" data-w="${w}">${w}</button>`).join('')}</div></section>
     <section><h4>Time <span class="val" data-v="time">06:00</span></h4>
       <input type="range" min="0" max="24" step="0.1" value="6" data-r="time">
@@ -156,6 +160,7 @@ function buildAdmin() {
   E.admin = a;
   const A = opts.onAdmin || {}, call = (f, ...args) => { if (typeof A[f] === 'function') A[f](...args); };
   const q = s => a.querySelector(s);
+  E.pf = { fps: q('.pf-fps'), ms: q('.pf-ms'), scale: q('.pf-scale'), q: q('.pf-q'), calls: q('.pf-calls'), tris: q('.pf-tris') };
   E.av = { time: q('[data-v="time"]'), wave: q('[data-v="wave"]'), wind: q('[data-v="wind"]') };
   E.ar = { time: q('[data-r="time"]'), wave: q('[data-r="wave"]'), wind: q('[data-r="wind"]') };
   E.wbtns = [...a.querySelectorAll('[data-w]')];
@@ -263,6 +268,15 @@ export const UI = {
       E.tNeedle.setAttribute('transform', `rotate(${ang.toFixed(1)} 60 62)`);
       const ord = t > 0.7 ? 'FULL AHEAD' : t > 0.3 ? 'HALF AHEAD' : t > 0.04 ? 'SLOW AHEAD' : t < -0.35 ? 'FULL ASTERN' : t < -0.04 ? 'HALF ASTERN' : 'STOP';
       if (E.tOrder.textContent !== ord) { E.tOrder.textContent = ord; E.tOrder.className = 't-order ' + (t > 0.04 ? 'ahead' : t < -0.04 ? 'astern' : ''); }
+    }
+    if (d.perf && E.pf && E.admin && E.admin.classList.contains('open')) {
+      const p = d.perf, f = Math.round(p.fps);
+      E.pf.fps.textContent = f; E.pf.fps.className = 'pf-fps ' + (f >= 55 ? 'good' : f >= 35 ? 'ok' : 'bad');
+      E.pf.ms.textContent = p.ms.toFixed(1) + ' ms';
+      E.pf.scale.textContent = Math.round(p.scale * 100) + '%';
+      E.pf.q.textContent = ['Low', 'Medium', 'High'][p.q] ?? p.q;
+      E.pf.calls.textContent = p.calls;
+      E.pf.tris.textContent = (p.tris / 1e6).toFixed(2) + 'M';
     }
     if (d.waveScale != null && !S.drag.wave) { E.ar.wave.value = d.waveScale; E.av.wave.textContent = (+d.waveScale).toFixed(2); }
     if (d.timeSpeed != null && d.timeSpeed !== S.timeSpeed) { S.timeSpeed = d.timeSpeed; syncTS(); }

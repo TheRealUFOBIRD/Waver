@@ -294,6 +294,9 @@ function applyWetness(dt, rain) {
   });
 }
 const _camDir = new THREE.Vector3();
+// frame stats for the admin panel (renderer.info accumulates over all passes of a frame)
+let fpsEma = 60, lastFrameT = performance.now(), lastCalls = 0, lastTris = 0;
+renderer.info.autoReset = false;
 let hudT = 0, perfT = 0, perfN = 0, perfSum = 0, sweepT = 0;
 function loop() {
   requestAnimationFrame(loop);
@@ -362,6 +365,7 @@ function loop() {
       day: time.day, time: time.hours, label: time.label, waveScale: weather.waveOverride, freeCam, isNight: sky.night > 0.5,
       weather: weather.name, wind: w.wind, windDir: ((90 + w.windAngle * 180 / Math.PI) % 360 + 360) % 360,
       speed: boat.speed * 1.944, throttle: boat.throttle, rudder: boat.rudder, timeSpeed: time.speed,
+      perf: { fps: fpsEma, ms: 1000 / Math.max(fpsEma, 1), scale: renderScale, q: qLevel, calls: lastCalls, tris: lastTris },
     });
   }
 
@@ -374,6 +378,13 @@ function loop() {
   renderer.shadowMap.needsUpdate = false;
   { const sunUp = THREE.MathUtils.smoothstep(sky.sunDir.y, -0.02, 0.08); post.ssao.setSun(sky.sunDir, sky.sunIrr, 0.22 * sunUp * (1 - Math.min(1, weather.state.overcast || 0))); }
   post.render(dt, sky.exposure);
+  {
+    const now = performance.now(), fdt = Math.max(now - lastFrameT, 0.1);
+    lastFrameT = now;
+    fpsEma += (1000 / fdt - fpsEma) * 0.05;
+    lastCalls = renderer.info.render.calls; lastTris = renderer.info.render.triangles;
+    renderer.info.reset();
+  }
 
   // dynamic resolution (Settings > Render scale = Auto): target ~60 fps, then drop quality presets as a last resort
   perfT += dt; perfSum += dt; perfN++;
