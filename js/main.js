@@ -290,7 +290,7 @@ function loop() {
   camera.updateMatrixWorld();
 
   sky.update(dt, time.hours, weather, camera);
-  clouds.update(dt, w, sky);
+  clouds.update(dt * THREE.MathUtils.clamp(time.speed, 1, 120), w, sky);
   clouds.render(renderer, camera);
   ocean.setLighting(sky, weather);
   ocean.updateWake(dt, boat);

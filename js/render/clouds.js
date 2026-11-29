@@ -344,8 +344,9 @@ export class Clouds {
 
   update(dt, w, sky) {
     const u = this.uniforms;
-    const wa = w.windAngle, ws = 6 + w.wind * 0.6;
-    this.windOff.x += Math.cos(wa) * ws * dt; this.windOff.z += Math.sin(wa) * ws * dt; this.windOff.y += dt * 1.5;
+    // wind drift (m/s) + slow shape evolution; dt is scaled by game time speed
+    const wa = w.windAngle, ws = 18 + w.wind * 1.4;
+    this.windOff.x += Math.cos(wa) * ws * dt; this.windOff.z += Math.sin(wa) * ws * dt; this.windOff.y += dt * 4.0;
     u.uCoverage.value = w.clouds; u.uDensity.value = w.density;
     u.uBase.value = w.cloudBase; u.uTop.value = w.cloudTop;
     u.uHaze.value = THREE.MathUtils.clamp(30000 * (0.00022 / Math.max(w.fog, 1e-5)), 1200, 40000);
