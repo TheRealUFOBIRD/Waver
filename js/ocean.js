@@ -209,6 +209,7 @@ void main() {
     vec4 pr = texture(uRefl, ruv);
     env = mix(env, pr.rgb, pr.a * 0.75);
   }
+  env = max(env, uSkyIrr * (0.8 / PI));
   env += vec3(0.5, 0.55, 0.75) * uFlash * 0.6;
   float F = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
   F *= 1.0 - rough * 0.6;
@@ -239,7 +240,7 @@ void main() {
   vec3 sigT = vec3(0.40, 0.11, 0.075);
   vec3 Tv = exp(-sigT * tb);
   vec3 Ein = uSunIrr * max(uSunDir.y, 0.0) + uMoonIrr * max(uMoonDir.y, 0.0) + uSkyIrr;
-  vec3 deep = Ein * uScatter * vec3(3.0, 3.6, 3.2) + lampDiff * uScatter * 1.5;
+  vec3 deep = Ein * uScatter * vec3(5.0, 6.0, 5.0) + uSkyIrr * vec3(0.035, 0.10, 0.11) + lampDiff * uScatter * 1.5;
   vec3 Tdown = exp(-sigT * bd * 1.15);
   vec2 cu = bxz + vec2(uSunDir.x, uSunDir.z) * bd;
   float c1 = texture(uDetail, cu / 6.0 + vec2(uTime * 0.031, uTime * 0.017)).a;

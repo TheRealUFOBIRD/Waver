@@ -371,3 +371,5 @@ kbd { background: var(--btn); color: #fff; border-color: var(--edge); box-shadow
 .tick { background: rgba(255, 255, 255, 0.55); }
 .admin, .menu-panel { font-size: 1.05em; }
 .hud-hint { opacity: 1; }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 1.5em; margin: 0.4em 0 1em; font-family: var(--serif); font-weight: 700; color: #fff; }
+.set-row .abtn { min-width: 4.5em; }

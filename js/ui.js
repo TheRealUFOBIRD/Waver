@@ -36,7 +36,8 @@ function buildMenu() {
           <button class="mbtn" data-a="controls">Controls</button>
         </div>
         <div class="menu-panel panel" data-p="settings">
-          <h3>Settings</h3><p class="muted">Coming soon.</p>
+          <h3>Settings</h3>
+          <div class="set-row"><span>Anti-aliasing</span><button class="abtn set-toggle" data-s="aa">FXAA</button></div>
           <button class="mbtn small" data-a="back">Back</button>
         </div>
         <div class="menu-panel panel" data-p="controls">
@@ -61,7 +62,12 @@ function buildMenu() {
     m.querySelector('.menu-buttons').classList.toggle('gone', !!p);
     m.querySelectorAll('.menu-panel').forEach(x => x.classList.toggle('open', x.dataset.p === p));
   };
+  const AA_MODES = ['off', 'fxaa', 'taa'], AA_LABEL = { off: 'Off', fxaa: 'FXAA', taa: 'TAA' };
+  const S = (() => { try { return Object.assign({ aa: 'fxaa' }, JSON.parse(localStorage.getItem('waver.settings') || '{}')); } catch { return { aa: 'fxaa' }; } })();
+  const syncSet = () => { m.querySelectorAll('[data-s]').forEach(b => { const v = S[b.dataset.s]; b.textContent = AA_LABEL[v] || v; b.classList.toggle('on', v !== 'off'); }); opts.onSettings && opts.onSettings({ ...S }); };
   m.addEventListener('click', e => {
+    const t = e.target.closest('[data-s]');
+    if (t) { const i = AA_MODES.indexOf(S.aa); S.aa = AA_MODES[(i + 1) % AA_MODES.length]; try { localStorage.setItem('waver.settings', JSON.stringify(S)); } catch {} syncSet(); t.blur(); return; }
     const b = e.target.closest('[data-a]'); if (!b) return;
     b.blur();
     const a = b.dataset.a;
@@ -70,6 +76,7 @@ function buildMenu() {
     else show(a);
   });
   E.menuShow = show;
+  syncSet();
 }
 
 function buildHUD() {

@@ -4,6 +4,8 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { TAARenderPass } from 'three/addons/postprocessing/TAARenderPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 
 // Display-space finishing: gentle contrast/saturation, vignette, dither (kills sky banding).
 const FinalShader = {
@@ -35,14 +37,23 @@ export class Post {
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: msaa });
     this.composer = new EffectComposer(renderer, rt);
-    this.composer.addPass(new RenderPass(scene, camera));
+    this.renderPass = new RenderPass(scene, camera);
+    this.composer.addPass(this.renderPass);
+    this.taa = new TAARenderPass(scene, camera);
+    this.taa.unbiased = false; this.taa.sampleLevel = 1; this.taa.accumulate = false; this.taa.enabled = false;
+    this.composer.addPass(this.taa);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.32, 0.6, 2.0);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+    this.fxaa = new ShaderPass(FXAAShader);
+    this.fxaa.enabled = false;
+    this.composer.addPass(this.fxaa);
     this.final = new ShaderPass(FinalShader);
     this.composer.addPass(this.final);
   }
-  setSize(w, h) { this.composer.setSize(w, h); }
+  setSize(w, h) { this.composer.setSize(w, h); this._fxaaRes(); }
+  _fxaaRes() { const pr = this.renderer.getPixelRatio(); this.fxaa.material.uniforms.resolution.value.set(1 / (innerWidth * pr), 1 / (innerHeight * pr)); }
+  setAA(mode) { this.fxaa.enabled = mode === 'fxaa'; this.taa.enabled = mode === 'taa'; this.renderPass.enabled = !this.taa.enabled; this._fxaaRes(); }
   render(dt, exposure) {
     this.renderer.toneMappingExposure = exposure;
     // bloom runs on linear HDR before exposure: keep the threshold constant in display terms

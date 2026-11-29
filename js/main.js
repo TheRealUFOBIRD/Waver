@@ -10,6 +10,7 @@ import { Clouds } from './render/clouds.js';
 import { Post } from './render/post.js';
 
 // ---------- quality ----------
+let settings = { aa: 'fxaa' };
 const QUALITY = [
   { cloudScale: 0.3, steps: 36, lsteps: 4, refl: false, reflScale: 0.35, msaa: 0 },
   { cloudScale: 0.4, steps: 48, lsteps: 5, refl: true, reflScale: 0.35, msaa: 2 },
@@ -137,6 +138,7 @@ const tick = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 
 async function boot() {
   UI.init({
     weathers: Object.keys(PRESETS),
+    onSettings(s) { settings = s; if (post) post.setAA(s.aa); },
     onPlay() {
       mode = 'play'; UI.hideMenu(); UI.showHUD();
       cam.target.copy(boat.pos); cam.yaw = boat.yaw;
@@ -154,6 +156,7 @@ async function boot() {
   clouds = new Clouds(renderer, sky.shared);
   sky.attachClouds(clouds);
   post = new Post(renderer, scene, camera, { msaa: QUALITY[qLevel].msaa });
+  post.setAA(settings.aa);
   UI.setLoading(0.15, 'Shaping the island…'); await tick();
   island = createIsland(); scene.add(island);
   UI.setLoading(0.45, 'Building the harbour…'); await tick();
@@ -175,7 +178,7 @@ async function boot() {
   applyQuality();
   UI.setLoading(1, 'Ready'); await tick();
   renderer.compile(scene, camera);
-  window.__waver = { ocean, sky, post, weather, renderer, scene, camera };
+  window.__waver = { ocean, sky, post, weather, renderer, scene, camera, time, cam };
   UI.hideLoading(); UI.showMenu();
   mode = 'menu';
 }
