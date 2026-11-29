@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { Ocean } from './ocean.js';
 import { createSeabed } from './seabed.js';
+import { GrassField } from './grassfield.js';
 import { Sky } from './sky.js';
 import { Weather, PRESETS } from './weather.js';
 import { GameTime } from './time.js';
 import { Boat, Floater } from './boat.js';
-import { islandHeight, createIsland, createPort, createBoatModel, createSpawnable, preloadTextures } from './models.js';
+import { grassDensity, islandHeight, createIsland, createPort, createBoatModel, createSpawnable, preloadTextures } from './models.js';
 import { UI } from './ui.js';
 import { Clouds } from './render/clouds.js';
 import { Post } from './render/post.js';
@@ -43,7 +44,7 @@ const bounce = new THREE.DirectionalLight(0xffffff, 0);
 const skyFill = new THREE.HemisphereLight(0xffffff, 0xffffff, 0);
 scene.add(bounce, bounce.target, skyFill);
 let clouds, post;
-let ocean, boat, port, island;
+let grass = null, ocean, boat, port, island;
 const floaters = [], statics = [], lamps = [];
 let mode = 'loading', freeCam = false, headlightOn = false;
 const bufSize = new THREE.Vector2();
@@ -165,6 +166,7 @@ async function boot() {
   UI.setLoading(0.15, 'Shaping the island…'); await tick();
   island = createIsland(); scene.add(island);
   scene.add(createSeabed(islandHeight));
+  grass = new GrassField(scene, islandHeight, grassDensity);
   UI.setLoading(0.45, 'Building the harbour…'); await tick();
   port = createPort(); scene.add(port.group);
   UI.setLoading(0.6, 'Filling the ocean…'); await tick();
@@ -184,7 +186,7 @@ async function boot() {
   applyQuality();
   UI.setLoading(1, 'Ready'); await tick();
   renderer.compile(scene, camera);
-  window.__waver = { ocean, sky, post, weather, renderer, scene, camera, time, cam };
+  window.__waver = { ocean, sky, post, weather, renderer, scene, camera, time, cam, fly, toggleFreeCam, get grass() { return grass; } };
   UI.hideLoading(); UI.showMenu();
   mode = 'menu';
 }
@@ -338,9 +340,10 @@ function loop() {
 
   // shadows once per frame (shared by the reflection and main pass)
   renderer.shadowMap.needsUpdate = true;
-  const reflDone = ocean.renderReflection(renderer, scene, camera, [ocean.mesh, sky.dome, weather.bolt, ...weather.meshes]);
+  const reflDone = ocean.renderReflection(renderer, scene, camera, [ocean.mesh, sky.dome, weather.bolt, ...weather.meshes, ...(grass ? grass.meshes : [])]);
   if (reflDone) renderer.shadowMap.needsUpdate = false;
-  ocean.renderRefraction(renderer, scene, camera, [ocean.mesh, weather.bolt, ...weather.meshes]);
+  if (grass) grass.update(dt, camera, w.wind, w.windAngle);
+  ocean.renderRefraction(renderer, scene, camera, [ocean.mesh, weather.bolt, ...weather.meshes, ...(grass ? grass.meshes : [])]);
   renderer.shadowMap.needsUpdate = false;
   { const sunUp = THREE.MathUtils.smoothstep(sky.sunDir.y, -0.02, 0.08); post.ssao.setSun(sky.sunDir, sky.sunIrr, 0.22 * sunUp * (1 - Math.min(1, weather.state.overcast || 0))); }
   post.render(dt, sky.exposure);

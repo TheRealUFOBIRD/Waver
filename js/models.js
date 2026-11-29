@@ -87,6 +87,19 @@ export function islandHeight(x, z) {
 }
 const slopeAt = (x, z) => Math.hypot(islandHeight(x + 1, z) - islandHeight(x - 1, z), islandHeight(x, z + 1) - islandHeight(x, z - 1)) * 0.5;
 
+/** Grass blade density 0..1 at (x,z) for the GPU grass field. */
+export function grassDensity(x, z, h = islandHeight(x, z)) {
+  if (h < 2.0 || h > 44) return 0;
+  const sl = slopeAt(x, z);
+  const w = layerWeights(x, z, h, sl);
+  let d = w[1] * 1.0 + w[2] * 0.45 + w[0] * 0.05;
+  d *= 1 - sstep(0.45, 0.7, sl);
+  d *= sstep(2.0, 3.2, h);
+  if (Math.abs(x) < 32 && z > 92 && z < 128) d *= 0.15;  // trampled port strip
+  if (Math.abs(x) < 3.5 && z > 110) d = 0;               // pier
+  return clamp(d, 0, 1);
+}
+
 /** Terrain layer weights [sand, grass, forest, rock] (shared by splat map + vegetation placement). */
 function layerWeights(x, z, h, sl) {
   const n1 = fbm(x * 0.05, z * 0.05, 2, 77), n2 = fbm(x * 0.21, z * 0.21, 2, 78);
@@ -510,9 +523,9 @@ function terrainMaterial() {
       vec3 tN_0 = tN0, tN_1 = tN0, tN_2 = tN0, tN_3 = tN0;
       vec4 tSw = vSplat;
       if (tSw.x > 0.004) { tPlanar(0.0, txz, uTile.x, tmv, tN0, tA0, tN_0); tA0.rgb *= 0.8; }
-      if (tSw.y > 0.004) tPlanar(1.0, txz, uTile.y, tmv, tN0, tA1, tN_1);
-      if (tSw.z > 0.004) tPlanar(2.0, txz, uTile.z, tmv, tN0, tA2, tN_2);
-      if (tSw.w > 0.004) tTri(3.0, vWP, tN0, uTile.w, tA3, tN_3);
+      if (tSw.y > 0.004) { tPlanar(1.0, txz, uTile.y, tmv, tN0, tA1, tN_1); float gl = dot(tA1.rgb, vec3(0.3, 0.59, 0.11)); tA1.rgb = mix(tA1.rgb, gl * vec3(0.55, 0.95, 0.38), 0.75) * 0.85; }
+      if (tSw.z > 0.004) { tPlanar(2.0, txz, uTile.z, tmv, tN0, tA2, tN_2); float fl = dot(tA2.rgb, vec3(0.3, 0.59, 0.11)); tA2.rgb = mix(tA2.rgb * vec3(0.6, 0.72, 0.45), fl * vec3(0.32, 0.5, 0.2), 0.6); }
+      if (tSw.w > 0.004) { tTri(3.0, vWP, tN0, uTile.w, tA3, tN_3); tA3.rgb *= vec3(0.5, 0.5, 0.48); }
       // height-aware blend (albedo luminance as height proxy)
       vec4 tH = vec4(dot(tA0.rgb, vec3(0.33)), dot(tA1.rgb, vec3(0.33)), dot(tA2.rgb, vec3(0.33)), dot(tA3.rgb, vec3(0.33))) * 2.5;
       vec4 tHb = tSw + tH * 0.45 * step(0.004, tSw);
@@ -524,7 +537,15 @@ function terrainMaterial() {
       // macro variation (breaks up repetition at distance)
       float tMac = wFbm(txz * 0.011);
       tAlbR.rgb *= 0.78 + 0.44 * tMac;
-      tAlbR.rgb = mix(tAlbR.rgb, tAlbR.rgb * vec3(1.15, 1.05, 0.7), (wFbm(txz * 0.02 + 9.0) - 0.4) * tWt.y);
+      tAlbR.rgb = mix(tAlbR.rgb, tAlbR.rgb * vec3(0.8, 1.05, 0.75), (wFbm(txz * 0.02 + 9.0) - 0.4) * tWt.y);
+      // lush meadow tone matching the GPU grass blades (reads as grass from far away)
+      {
+        float gN = wFbm(txz * 0.08) * 0.6 + wNoise(txz * 0.9) * 0.4;
+        vec3 meadow = mix(vec3(0.045, 0.10, 0.025), vec3(0.10, 0.19, 0.045), gN);
+        float gD = length(vWP - cameraPosition);
+        float gW = (tWt.y + tWt.z * 0.45) * mix(0.55, 0.92, smoothstep(15.0, 120.0, gD));
+        tAlbR.rgb = mix(tAlbR.rgb, meadow, clamp(gW, 0.0, 1.0));
+      }
       // wet sand / shoreline
       float tWetTop = 1.15 + (wFbm(txz * 0.15) - 0.5) * 0.7;
       float tWet = 1.0 - smoothstep(tWetTop - 0.9, tWetTop, vWP.y);
@@ -648,7 +669,7 @@ export function createIsland() {
     const sc = 0.6 + R() * 0.8;
     grassL.push({ m: mtx(x, h - 0.04, z, (R() - 0.5) * 0.15, R() * 6.28, (R() - 0.5) * 0.15, sc * (0.9 + R() * 0.4), sc, sc), c: col(0.18 + R() * 0.08, 0.3 + R() * 0.2, 0.42 + R() * 0.2) });
   }
-  g.add(instanced(buildGrassClump(), M.grass(), grassL, false));
+  void grassL; // old card grass replaced by js/grassfield.js
 
   // ---- rocks / boulders ----
   const rockV = [rockGeo(41, 5), rockGeo(42, 5), rockGeo(43, 5)], rockL = [[], [], []];
