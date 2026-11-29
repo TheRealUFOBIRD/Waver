@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { BloomPass } from './bloom.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { TAARenderPass } from 'three/addons/postprocessing/TAARenderPass.js';
@@ -46,7 +46,7 @@ export class Post {
     this.composer.addPass(this.taa);
     this.ssao = new SSAOGIPass(camera);
     this.composer.addPass(this.ssao);
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.32, 0.6, 2.0);
+    this.bloom = new BloomPass({ levels: 6, strength: 0.2, knee: 0.7 });
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.fxaa = new ShaderPass(FXAAShader);
@@ -62,7 +62,7 @@ export class Post {
   render(dt, exposure) {
     this.renderer.toneMappingExposure = exposure;
     // bloom runs on linear HDR before exposure: keep the threshold constant in display terms
-    this.bloom.threshold = 2.2 / exposure;
+    this.bloom.threshold = 1.4 / exposure;
     this.ssao.compMat.uniforms.uMaxLum.value = 14 / exposure;
     this.final.uniforms.uTime.value += dt;
     this.composer.render(dt);
