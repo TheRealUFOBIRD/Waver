@@ -64,6 +64,7 @@ export class Post {
     // bloom runs on linear HDR before exposure: keep the threshold constant in display terms
     this.bloom.threshold = 1.4 / exposure;
     this.ssao.compMat.uniforms.uMaxLum.value = 14 / exposure;
+    this.ssao.aoMat.uniforms.uGIClamp.value = 0.8 / exposure;
     this.final.uniforms.uTime.value += dt;
     this.composer.render(dt);
   }

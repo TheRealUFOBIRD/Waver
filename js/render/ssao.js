@@ -24,7 +24,7 @@ const aoFrag = /* glsl */`
 ${COMMON}
 uniform sampler2D tColor;
 uniform vec2 uRes;      // AO target resolution
-uniform float uRadius, uFrame;
+uniform float uRadius, uFrame, uGIClamp;
 varying vec2 vUv;
 #define N_SAMPLES 14
 void main() {
@@ -60,7 +60,9 @@ void main() {
     // one-bounce: light leaving the nearby surface toward us
     if (nd > 0.05) {
       float w = nd * fall;
-      gi += texture(tColor, suv).rgb * w;
+      vec3 sc = texture(tColor, suv).rgb;
+      sc *= min(1.0, uGIClamp / max(max(sc.r, sc.g), max(sc.b, 1e-4))); // ignore sun glints / lamps
+      gi += sc * w;
       giW += w;
     }
   }
@@ -141,7 +143,7 @@ export class SSAOGIPass extends Pass {
     const shared = { tDepth: { value: null }, uInvProj: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Matrix4() } };
     this.aoMat = new THREE.ShaderMaterial({
       vertexShader: quadVert, fragmentShader: aoFrag, depthTest: false, depthWrite: false,
-      uniforms: { ...shared, tColor: { value: null }, uRes: { value: new THREE.Vector2() }, uRadius: { value: 1.6 }, uFrame: { value: 0 } },
+      uniforms: { ...shared, tColor: { value: null }, uRes: { value: new THREE.Vector2() }, uRadius: { value: 1.6 }, uFrame: { value: 0 }, uGIClamp: { value: 1 } },
     });
     this.compMat = new THREE.ShaderMaterial({
       vertexShader: quadVert, fragmentShader: compFrag, depthTest: false, depthWrite: false,
