@@ -12,11 +12,11 @@ import { Clouds } from './render/clouds.js';
 import { Post } from './render/post.js';
 
 // ---------- quality ----------
-let settings = { aa: 'fxaa', ao: true };
+let settings = { aa: 'fxaa', ao: true, scale: 'auto' };
 const QUALITY = [
   { cloudScale: 0.3, steps: 36, lsteps: 4, refl: false, reflScale: 0.35, msaa: 0 },
-  { cloudScale: 0.4, steps: 48, lsteps: 5, refl: true, reflScale: 0.35, msaa: 2 },
-  { cloudScale: 0.5, steps: 60, lsteps: 6, refl: true, reflScale: 0.5, msaa: 4 },
+  { cloudScale: 0.35, steps: 40, lsteps: 4, refl: true, reflScale: 0.3, msaa: 0 },
+  { cloudScale: 0.42, steps: 46, lsteps: 5, refl: true, reflScale: 0.4, msaa: 2 },
 ];
 const qParam = new URLSearchParams(location.search).get('quality');
 let qLevel = { low: 0, medium: 1, high: 2 }[qParam] ?? 2;
@@ -24,7 +24,10 @@ const autoQuality = qParam == null;
 
 const canvas = document.getElementById('game');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+// internal resolution: never above 1 CSS px (hi-dpi screens would cost 2-4x), scaled down dynamically when slow
+const MAX_PR = Math.min(devicePixelRatio, 1);
+let renderScale = 1;
+renderer.setPixelRatio(MAX_PR);
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1;
@@ -45,12 +48,19 @@ const skyFill = new THREE.HemisphereLight(0xffffff, 0xffffff, 0);
 scene.add(bounce, bounce.target, skyFill);
 let clouds, post;
 const vegSmall = [], vegAll = [];
-let shadowFrame = 0;
+let shadowFrame = 0, reflFrame = 0;
 let grass = null, ocean, boat, port, island;
 const floaters = [], statics = [], lamps = [];
 let mode = 'loading', freeCam = false, headlightOn = false;
 const bufSize = new THREE.Vector2();
 
+function setRenderScale(s) {
+  s = THREE.MathUtils.clamp(Math.round(s * 100) / 100, 0.5, 1);
+  if (s === renderScale && renderer.getPixelRatio() === MAX_PR * s) return;
+  renderScale = s;
+  renderer.setPixelRatio(MAX_PR * s);
+  onResize();
+}
 function applyQuality() {
   const q = QUALITY[qLevel];
   if (clouds) clouds.setQuality(q.cloudScale, q.steps, q.lsteps);
@@ -146,7 +156,7 @@ const tick = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 
 async function boot() {
   UI.init({
     weathers: Object.keys(PRESETS),
-    onSettings(s) { settings = s; if (post) { post.setAA(s.aa); post.setAO(s.ao !== false); } },
+    onSettings(s) { settings = s; if (post) { post.setAA(s.aa); post.setAO(s.ao !== false); } if (s.scale !== 'auto' && s.scale != null) setRenderScale(+s.scale); },
     onPlay() {
       mode = 'play'; UI.hideMenu(); UI.showHUD();
       cam.target.copy(boat.pos); cam.yaw = boat.yaw;
@@ -357,7 +367,7 @@ function loop() {
 
   // shadows once per frame (shared by the reflection and main pass)
   renderer.shadowMap.needsUpdate = true;
-  const reflDone = ocean.renderReflection(renderer, scene, camera, [ocean.mesh, sky.dome, weather.bolt, ...weather.meshes, ...(grass ? grass.meshes : []), ...vegSmall]);
+  const reflDone = (reflFrame++ & 1) === 0 && ocean.renderReflection(renderer, scene, camera, [ocean.mesh, sky.dome, weather.bolt, ...weather.meshes, ...(grass ? grass.meshes : []), ...vegSmall]);
   if (reflDone) renderer.shadowMap.needsUpdate = false;
   if (grass) grass.update(dt, camera, w.wind, w.windAngle);
   ocean.renderRefraction(renderer, scene, camera, [ocean.mesh, weather.bolt, ...weather.meshes, ...(grass ? grass.meshes : []), ...vegAll]);
@@ -365,13 +375,16 @@ function loop() {
   { const sunUp = THREE.MathUtils.smoothstep(sky.sunDir.y, -0.02, 0.08); post.ssao.setSun(sky.sunDir, sky.sunIrr, 0.22 * sunUp * (1 - Math.min(1, weather.state.overcast || 0))); }
   post.render(dt, sky.exposure);
 
-  // adaptive quality (only when not forced via ?quality=)
-  if (autoQuality && qLevel > 0) {
-    perfT += dt; perfSum += dt; perfN++;
-    if (perfT > 3) {
-      if (perfSum / perfN > 1 / 45 && clock.elapsedTime > 6) { qLevel--; applyQuality(); console.info('Waver: quality ->', qLevel); }
-      perfT = perfSum = perfN = 0;
+  // dynamic resolution (Settings > Render scale = Auto): target ~60 fps, then drop quality presets as a last resort
+  perfT += dt; perfSum += dt; perfN++;
+  if (perfT > 1.5) {
+    const avg = perfSum / perfN;
+    if ((settings.scale ?? 'auto') === 'auto' && clock.elapsedTime > 5 && mode !== 'loading') {
+      if (avg > 1 / 55 && renderScale > 0.55) setRenderScale(renderScale - 0.1);
+      else if (avg < 1 / 80 && renderScale < 1) setRenderScale(renderScale + 0.05);
+      else if (avg > 1 / 40 && renderScale <= 0.55 && autoQuality && qLevel > 0) { qLevel--; applyQuality(); console.info('Waver: quality ->', qLevel); }
     }
+    perfT = perfSum = perfN = 0;
   }
 }
 

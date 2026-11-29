@@ -26,7 +26,7 @@ uniform sampler2D tColor;
 uniform vec2 uRes;      // AO target resolution
 uniform float uRadius, uFrame, uGIClamp;
 varying vec2 vUv;
-#define N_SAMPLES 14
+#define N_SAMPLES 10
 void main() {
   float d0 = texture(tDepth, vUv).x;
   if (d0 >= 0.99999) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }

@@ -38,6 +38,7 @@ function buildMenu() {
         <div class="menu-panel panel" data-p="settings">
           <h3>Settings</h3>
           <div class="set-row"><span>Anti-aliasing</span><button class="abtn set-toggle" data-s="aa">FXAA</button></div>
+          <div class="set-row"><span>Render scale</span><button class="abtn set-toggle" data-s="scale">Auto</button></div>
           <div class="set-row"><span>Ambient occlusion &amp; GI</span><button class="abtn set-toggle" data-s="ao">On</button></div>
           <button class="mbtn small" data-a="back">Back</button>
         </div>
@@ -64,11 +65,11 @@ function buildMenu() {
     m.querySelectorAll('.menu-panel').forEach(x => x.classList.toggle('open', x.dataset.p === p));
   };
   const AA_MODES = ['off', 'fxaa', 'taa'], AA_LABEL = { off: 'Off', fxaa: 'FXAA', taa: 'TAA' };
-  const S = (() => { try { return Object.assign({ aa: 'fxaa', ao: true }, JSON.parse(localStorage.getItem('waver.settings') || '{}')); } catch { return { aa: 'fxaa', ao: true }; } })();
-  const syncSet = () => { m.querySelectorAll('[data-s]').forEach(b => { const v = S[b.dataset.s]; b.textContent = typeof v === 'boolean' ? (v ? 'On' : 'Off') : (AA_LABEL[v] || v); b.classList.toggle('on', v !== 'off' && v !== false); }); opts.onSettings && opts.onSettings({ ...S }); };
+  const S = (() => { try { return Object.assign({ aa: 'fxaa', ao: true, scale: 'auto' }, JSON.parse(localStorage.getItem('waver.settings') || '{}')); } catch { return { aa: 'fxaa', ao: true, scale: 'auto' }; } })();
+  const syncSet = () => { m.querySelectorAll('[data-s]').forEach(b => { const v = S[b.dataset.s]; b.textContent = typeof v === 'boolean' ? (v ? 'On' : 'Off') : b.dataset.s === 'scale' ? (v === 'auto' ? 'Auto' : Math.round(v * 100) + '%') : (AA_LABEL[v] || v); b.classList.toggle('on', v !== 'off' && v !== false); }); opts.onSettings && opts.onSettings({ ...S }); };
   m.addEventListener('click', e => {
     const t = e.target.closest('[data-s]');
-    if (t) { const key = t.dataset.s; if (key === 'aa') { const i = AA_MODES.indexOf(S.aa); S.aa = AA_MODES[(i + 1) % AA_MODES.length]; } else S[key] = !S[key]; try { localStorage.setItem('waver.settings', JSON.stringify(S)); } catch {} syncSet(); t.blur(); return; }
+    if (t) { const key = t.dataset.s; if (key === 'scale') { const SC = ['auto', 1, 0.85, 0.7, 0.5]; S.scale = SC[(SC.indexOf(S.scale) + 1) % SC.length]; } else if (key === 'aa') { const i = AA_MODES.indexOf(S.aa); S.aa = AA_MODES[(i + 1) % AA_MODES.length]; } else S[key] = !S[key]; try { localStorage.setItem('waver.settings', JSON.stringify(S)); } catch {} syncSet(); t.blur(); return; }
     const b = e.target.closest('[data-a]'); if (!b) return;
     b.blur();
     const a = b.dataset.a;
