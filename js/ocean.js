@@ -53,6 +53,12 @@ uniform float uRain;
 uniform float uFlash;
 uniform float uFogDensity;
 uniform float uReflOn;
+uniform sampler2D tRefrColor;
+uniform sampler2D tRefrDepth;
+uniform float uRefrOn;
+uniform vec2 uRes;
+uniform vec2 uNF;
+float linZ(float d) { return uNF.x * uNF.y / (uNF.y - d * (uNF.y - uNF.x)); }
 uniform float uEnvMaxLod;
 uniform float uDetailAmp;
 uniform vec4 uWaves[${N}];
@@ -238,10 +244,10 @@ void main() {
   vec2 bxz = xz + Rf.xz * tb;
   float bd = max(vWorld.y - terrainH(bxz), 0.0);
   tb = min(bd / ry, 300.0);
-  vec3 sigT = vec3(0.40, 0.11, 0.075);
+  vec3 sigT = vec3(0.60, 0.24, 0.20); // coastal water: visibility of a few metres
   vec3 Tv = exp(-sigT * tb);
   vec3 Ein = uSunIrr * max(uSunDir.y, 0.0) + uMoonIrr * max(uMoonDir.y, 0.0) + uSkyIrr;
-  vec3 deep = Ein * uScatter * vec3(5.0, 6.0, 5.0) + uSkyIrr * vec3(0.035, 0.10, 0.11) + lampDiff * vec3(0.004, 0.012, 0.014);
+  vec3 deep = Ein * uScatter * vec3(2.4, 3.4, 2.6) + uSkyIrr * vec3(0.02, 0.065, 0.06) + lampDiff * vec3(0.004, 0.012, 0.014);
   vec3 Tdown = exp(-sigT * bd * 1.15);
   vec2 cu = bxz + vec2(uSunDir.x, uSunDir.z) * bd;
   float c1 = texture(uDetail, cu / 6.0 + vec2(uTime * 0.031, uTime * 0.017)).a;
@@ -253,6 +259,24 @@ void main() {
   float crest = clamp(vHeight / max(uAmpSum, 0.01), 0.0, 1.0);
   float sss = pow(clamp(dot(-V, uSunDir) * 0.5 + 0.5, 0.0, 1.0), 4.0) * crest * crest;
   body += vec3(0.05, 0.42, 0.36) * uSunIrr * sss * 0.045;
+
+  // ---- real transparency: refract the rendered scene below the surface ----
+  float refrK = 0.0;
+  if (uRefrOn > 0.5) {
+    vec2 suv = gl_FragCoord.xy / uRes;
+    float wz = -(viewMatrix * vec4(vWorld, 1.0)).z;
+    vec2 off = N.xz * 0.11 * clamp(5.0 / max(wz, 1.0), 0.15, 1.0);
+    vec2 ruv = clamp(suv + off, 0.001, 0.999);
+    float sz = linZ(texture(tRefrDepth, ruv).x);
+    if (sz < wz - 0.05) { ruv = suv; sz = linZ(texture(tRefrDepth, suv).x); }
+    float thick = clamp((sz - wz) * dist / max(wz, 1e-3), 0.0, 400.0);
+    vec3 sc = texture(tRefrColor, ruv).rgb;
+    float vd = max(depthHere, 0.0);
+    sc *= exp(-sigT * vd * 0.9) * (1.0 + caust * 2.5); // light reaching the bed + caustics
+    vec3 Tr = exp(-sigT * thick);
+    body = sc * Tr + deep * (1.0 - Tr) + vec3(0.05, 0.42, 0.36) * uSunIrr * sss * 0.045;
+    refrK = 1.0;
+  }
 
   // ---- foam ----
   float jf = 1.0 - smoothstep(uFoamThr - uFoamRange, uFoamThr, J);
@@ -271,8 +295,9 @@ void main() {
   // ---- composite (premultiplied alpha, shoreline transparency) ----
   float shoreA = smoothstep(0.0, 1.1, depthHere);
   vec3 refl = env * F + spec;
-  vec3 S = (refl + (1.0 - F) * shoreA * body) * (1.0 - foam) + foam * foamCol;
-  float K = (1.0 - F) * (1.0 - shoreA) * (1.0 - foam);
+  float shoreB = mix(shoreA, 1.0, refrK);
+  vec3 S = (refl + (1.0 - F) * shoreB * body) * (1.0 - foam) + foam * foamCol;
+  float K = (1.0 - F) * (1.0 - shoreB) * (1.0 - foam);
 
   vec3 fd = -V;
   vec3 fogC = skyRadiance(normalize(vec3(fd.x, 0.015, fd.z + 1e-4)));
@@ -403,7 +428,7 @@ export class Ocean {
       ...sh,
       uTime: { value: 0 }, uAmpSum: { value: 1 }, uFoamThr: { value: 0.8 }, uFoamRange: { value: 0.1 },
       uWind: { value: 5 }, uRain: { value: 0 }, uFlash: { value: 0 }, uFogDensity: { value: 0.0003 },
-      uReflOn: { value: 0 }, uEnvMaxLod: { value: 7 }, uDetailAmp: { value: 1 },
+      uReflOn: { value: 0 }, tRefrColor: { value: null }, tRefrDepth: { value: null }, uRefrOn: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uNF: { value: new THREE.Vector2(0.3, 12000) }, uEnvMaxLod: { value: 7 }, uDetailAmp: { value: 1 },
       uWaves: { value: this.waves }, uWindDir: { value: new THREE.Vector2(1, 0) },
       uSunIrr: { value: new THREE.Vector3() }, uMoonIrr: { value: new THREE.Vector3() }, uSkyIrr: { value: new THREE.Vector3() },
       uScatter: { value: new THREE.Vector3(0.0012, 0.0062, 0.0105) },
@@ -429,6 +454,12 @@ export class Ocean {
     this.reflRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
     this.uniforms.uRefl.value = this.reflRT.texture;
     this.reflCam = new THREE.PerspectiveCamera();
+    // refraction: scene without the water, rendered first (colour + depth)
+    this.refrOn = true; this.refrScale = 0.6;
+    this.refrRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+    this.refrRT.depthTexture = new THREE.DepthTexture(4, 4, THREE.FloatType);
+    this.uniforms.tRefrColor.value = this.refrRT.texture;
+    this.uniforms.tRefrDepth.value = this.refrRT.depthTexture;
     this._clearCol = new THREE.Color();
     this._updateWaves();
   }
@@ -500,7 +531,25 @@ export class Ocean {
   }
 
   resize(w, h) {
+    this.refrRT.setSize(Math.max(4, Math.round(w * this.refrScale)), Math.max(4, Math.round(h * this.refrScale)));
+    this.uniforms.uRes.value.set(w, h);
     this.reflRT.setSize(Math.max(4, Math.round(w * this.reflScale)), Math.max(4, Math.round(h * this.reflScale)));
+  }
+
+  renderRefraction(renderer, scene, camera, hidden) {
+    const u = this.uniforms;
+    const camPos = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
+    u.uRefrOn.value = this.refrOn && camPos.y > 0.2 ? 1 : 0;
+    if (!u.uRefrOn.value) return;
+    u.uNF.value.set(camera.near, camera.far);
+    const vis = hidden.map((x) => x.visible);
+    hidden.forEach((x) => (x.visible = false));
+    const prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.refrRT);
+    renderer.clear();
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(prev);
+    hidden.forEach((x, i) => (x.visible = vis[i]));
   }
 
   renderReflection(renderer, scene, camera, hidden) {

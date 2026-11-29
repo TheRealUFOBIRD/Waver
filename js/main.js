@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Ocean } from './ocean.js';
+import { createSeabed } from './seabed.js';
 import { Sky } from './sky.js';
 import { Weather, PRESETS } from './weather.js';
 import { GameTime } from './time.js';
@@ -50,7 +51,7 @@ const bufSize = new THREE.Vector2();
 function applyQuality() {
   const q = QUALITY[qLevel];
   if (clouds) clouds.setQuality(q.cloudScale, q.steps, q.lsteps);
-  if (ocean) { ocean.reflOn = q.refl; ocean.reflScale = q.reflScale; }
+  if (ocean) { ocean.reflOn = q.refl; ocean.reflScale = q.reflScale; ocean.refrScale = q.refl ? 0.6 : 0.4; }
   onResize();
 }
 function onResize() {
@@ -163,6 +164,7 @@ async function boot() {
   post.setAA(settings.aa); post.setAO(settings.ao !== false);
   UI.setLoading(0.15, 'Shaping the island…'); await tick();
   island = createIsland(); scene.add(island);
+  scene.add(createSeabed(islandHeight));
   UI.setLoading(0.45, 'Building the harbour…'); await tick();
   port = createPort(); scene.add(port.group);
   UI.setLoading(0.6, 'Filling the ocean…'); await tick();
@@ -338,6 +340,8 @@ function loop() {
   renderer.shadowMap.needsUpdate = true;
   const reflDone = ocean.renderReflection(renderer, scene, camera, [ocean.mesh, sky.dome, weather.bolt, ...weather.meshes]);
   if (reflDone) renderer.shadowMap.needsUpdate = false;
+  ocean.renderRefraction(renderer, scene, camera, [ocean.mesh, weather.bolt, ...weather.meshes]);
+  renderer.shadowMap.needsUpdate = false;
   { const sunUp = THREE.MathUtils.smoothstep(sky.sunDir.y, -0.02, 0.08); post.ssao.setSun(sky.sunDir, sky.sunIrr, 0.22 * sunUp * (1 - Math.min(1, weather.state.overcast || 0))); }
   post.render(dt, sky.exposure);
 

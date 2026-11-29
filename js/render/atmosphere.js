@@ -83,9 +83,15 @@ vec3 clearSky(vec3 dir) {
   vec3 d = normalize(vec3(dir.x, max(dir.y, 0.0) + 1e-4, dir.z));
   vec3 c = texture(uSkyLUT, skyLutUV(d)).rgb;
   {
+    // multiple-scattering approximation: daytime sky is far brighter than single scattering
+    float msF = smoothstep(-0.05, 0.25, uSunDir.y);
+    float hzm = 1.0 - d.y;
+    c = c * (1.0 + msF) + vec3(0.06, 0.10, 0.17) * msF * (0.6 + 0.8 * hzm * hzm);
+  }
+  {
     float lumC = dot(c, vec3(0.2126, 0.7152, 0.0722));
     float hzW = exp(-d.y * 9.0) * smoothstep(0.08, 0.4, uSunDir.y) * 0.9;
-    c = mix(c, lumC * vec3(0.90, 0.97, 1.10), hzW);
+    c = mix(c, lumC * vec3(1.0, 1.06, 1.16), hzW);
   }
   float hz = 1.0 - d.y;
   float mu = dot(d, uMoonDir);
@@ -172,10 +178,15 @@ export function skyRadianceJS(dir, P, out = [0, 0, 0]) {
   _v.x = dir.x / l; _v.y = y / l; _v.z = dir.z / l;
   atmosphereJS(_v, P.sunDir, P.camH, SUN_E, out);
   {
+    const t0 = Math.min(1, Math.max(0, (P.sunDir.y + 0.05) / 0.3)), msF = t0 * t0 * (3 - 2 * t0);
+    const hzm = 1 - _v.y, k = msF * (0.6 + 0.8 * hzm * hzm), msC = [0.06, 0.10, 0.17];
+    for (let c = 0; c < 3; c++) out[c] = out[c] * (1 + msF) + msC[c] * k;
+  }
+  {
     const lumC = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
     const sy = P.sunDir.y, t = Math.min(1, Math.max(0, (sy - 0.08) / 0.32));
     const hzW = Math.exp(-_v.y * 9) * t * t * (3 - 2 * t) * 0.9;
-    const tint = [0.90, 0.97, 1.10];
+    const tint = [1.0, 1.06, 1.16];
     for (let c = 0; c < 3; c++) out[c] += (lumC * tint[c] - out[c]) * hzW;
   }
   const hz = 1 - _v.y, mu = _v.x * P.moonDir.x + _v.y * P.moonDir.y + _v.z * P.moonDir.z;
