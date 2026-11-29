@@ -120,10 +120,13 @@ float wakeField(vec2 xz, out float fw) {
   vec2 rel = xz - uBoat.xy;
   float lz = dot(rel, fwd), lx = dot(rel, vec2(-fwd.y, fwd.x));
   float spd = clamp(uBoat.w / 6.0, 0.0, 1.0);
-  if (spd > 0.01 && lz < 4.2 && lz > -4.0) {
+  if (spd > 0.01 && lz < 4.2 && lz > -16.0) {
     float hw = lz > 1.0 ? 1.35 * sqrt(clamp((3.75 - lz) / 2.75, 0.0, 1.0)) : 1.35;
-    float side = exp(-wkSq((abs(lx) - hw - 0.22 - (1.0 - smoothstep(-4.0, 3.0, lz)) * 0.6) / 0.32));
-    float along = smoothstep(4.0, 3.2, lz) * (0.35 + 0.65 * smoothstep(-3.5, 2.5, lz));
+    // continues past the stern, flaring outward (~Kelvin angle) and fading, so it hands over to the wake arms
+    float behind = max(0.0, -3.5 - lz);
+    float off = hw + 0.22 + (1.0 - smoothstep(-4.0, 3.0, lz)) * 0.6 + behind * 0.36;
+    float side = exp(-wkSq((abs(lx) - off) / (0.32 + behind * 0.07)));
+    float along = smoothstep(4.0, 3.2, lz) * (0.35 + 0.65 * smoothstep(-3.5, 2.5, lz)) * (1.0 - smoothstep(0.0, 12.0, behind));
     float bw = side * along * spd;
     h += bw * 0.32;
     fw = max(fw, bw * 0.85);
@@ -254,10 +257,13 @@ float wakeField(vec2 xz, out float fw) {
   vec2 rel = xz - uBoat.xy;
   float lz = dot(rel, fwd), lx = dot(rel, vec2(-fwd.y, fwd.x));
   float spd = clamp(uBoat.w / 6.0, 0.0, 1.0);
-  if (spd > 0.01 && lz < 4.2 && lz > -4.0) {
+  if (spd > 0.01 && lz < 4.2 && lz > -16.0) {
     float hw = lz > 1.0 ? 1.35 * sqrt(clamp((3.75 - lz) / 2.75, 0.0, 1.0)) : 1.35;
-    float side = exp(-wkSq((abs(lx) - hw - 0.22 - (1.0 - smoothstep(-4.0, 3.0, lz)) * 0.6) / 0.32));
-    float along = smoothstep(4.0, 3.2, lz) * (0.35 + 0.65 * smoothstep(-3.5, 2.5, lz));
+    // continues past the stern, flaring outward (~Kelvin angle) and fading, so it hands over to the wake arms
+    float behind = max(0.0, -3.5 - lz);
+    float off = hw + 0.22 + (1.0 - smoothstep(-4.0, 3.0, lz)) * 0.6 + behind * 0.36;
+    float side = exp(-wkSq((abs(lx) - off) / (0.32 + behind * 0.07)));
+    float along = smoothstep(4.0, 3.2, lz) * (0.35 + 0.65 * smoothstep(-3.5, 2.5, lz)) * (1.0 - smoothstep(0.0, 12.0, behind));
     float bw = side * along * spd;
     h += bw * 0.32;
     fw = max(fw, bw * 0.85);
