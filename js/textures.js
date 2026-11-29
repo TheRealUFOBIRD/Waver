@@ -243,3 +243,66 @@ export function ropeTexture() {
 export function preloadTextures() {
   return Promise.all(pending.slice());
 }
+
+/* ---------- parallax occlusion mapping ---------- */
+// Adds POM (height map) + optional AO map to a MeshStandard/Physical material.
+// Works without tangent attributes (screen-space TBN). Chains existing onBeforeCompile.
+const POM_FN = /* glsl */`
+uniform sampler2D tPomHeight;
+uniform float uPomScale;
+vec2 pomUV(vec2 uv) {
+  vec3 Vv = normalize(vViewPosition);
+  vec3 Nv = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
+  vec3 p = -vViewPosition;
+  vec3 dp1 = dFdx(p), dp2 = dFdy(p);
+  vec2 duv1 = dFdx(uv), duv2 = dFdy(uv);
+  vec3 dp2perp = cross(dp2, Nv), dp1perp = cross(Nv, dp1);
+  vec3 T = dp2perp * duv1.x + dp1perp * duv2.x;
+  vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
+  float im = inversesqrt(max(max(dot(T, T), dot(B, B)), 1e-12));
+  vec3 Vt = vec3(dot(Vv, T * im), dot(Vv, B * im), dot(Vv, Nv));
+  float fade = smoothstep(0.08, 0.3, Vt.z) * (1.0 - smoothstep(18.0, 40.0, length(p)));
+  if (fade <= 0.001) return uv;
+  float n = mix(28.0, 10.0, Vt.z);
+  float layer = 1.0 / n;
+  vec2 P = Vt.xy / max(Vt.z, 0.25) * uPomScale * fade;
+  vec2 d = P / n;
+  vec2 gx = duv1, gy = duv2;
+  vec2 t = uv;
+  float cur = 0.0;
+  float h = 1.0 - textureGrad(tPomHeight, t, gx, gy).r;
+  for (int i = 0; i < 32; i++) {
+    if (cur >= h || float(i) >= n) break;
+    t -= d; cur += layer;
+    h = 1.0 - textureGrad(tPomHeight, t, gx, gy).r;
+  }
+  vec2 prev = t + d;
+  float after = h - cur;
+  float before = (1.0 - textureGrad(tPomHeight, prev, gx, gy).r) - cur + layer;
+  float w = after / (after - before + 1e-5);
+  return mix(t, prev, clamp(w, 0.0, 1.0));
+}
+`;
+export function parallax(material, heightTex, scale = 0.03, key = 'pom') {
+  const prev = material.onBeforeCompile;
+  const prevKey = material.customProgramCacheKey ? material.customProgramCacheKey() : '';
+  material.onBeforeCompile = (sh, r) => {
+    if (prev) prev.call(material, sh, r);
+    sh.uniforms.tPomHeight = { value: heightTex };
+    sh.uniforms.uPomScale = { value: scale };
+    let f = sh.fragmentShader;
+    for (const c of ['map_fragment', 'normal_fragment_maps', 'roughnessmap_fragment', 'metalnessmap_fragment', 'aomap_fragment', 'emissivemap_fragment']) {
+      f = f.replace(`#include <${c}>`, THREE.ShaderChunk[c]);
+    }
+    const i = f.indexOf('void main() {');
+    let head = f.slice(0, i), body = f.slice(i);
+    head += POM_FN;
+    const base = material.normalMap ? 'vNormalMapUv' : material.map ? 'vMapUv' : material.roughnessMap ? 'vRoughnessMapUv' : 'vAoMapUv';
+    body = body.replace(/\bv(Map|NormalMap|RoughnessMap|MetalnessMap|AoMap|EmissiveMap)Uv\b/g, 'pomUvC');
+    body = body.replace('void main() {', `void main() {\n  vec2 pomUvC = pomUV(${base});`);
+    sh.fragmentShader = head + body;
+  };
+  material.customProgramCacheKey = () => prevKey + '|' + key;
+  material.needsUpdate = true;
+  return material;
+}

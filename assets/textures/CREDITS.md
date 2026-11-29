@@ -18,3 +18,6 @@ Downloaded at 1K resolution (JPG); `_nor` files are OpenGL-convention normal map
 | rust_coarse_01_diff | https://polyhaven.com/a/rust_coarse_01 |
 
 Foliage (needles, leaves, grass), net and rope textures are generated procedurally at runtime (js/textures.js).
+
+- rusty_painted_metal (2K: diff, nor_gl, rough, disp, ao) — https://polyhaven.com/a/rusty_painted_metal — CC0
+- weathered_planks / green_metal_rust: disp + ao maps (1K) — CC0

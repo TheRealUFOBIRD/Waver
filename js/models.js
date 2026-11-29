@@ -4,8 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   tex, pbr, textureArrayUniforms, needleTexture, leafTexture, grassTexture, netTexture, ropeTexture,
-  preloadTextures as waitTextures,
-} from './textures.js';
+  preloadTextures as waitTextures, parallax } from './textures.js';
 
 /* =====================================================================
    noise / helpers
@@ -212,7 +211,7 @@ const once = (k, f) => MAT[k] || (MAT[k] = f());
 const std = (o) => new THREE.MeshStandardMaterial(o);
 
 const M = {
-  planks: (k, color) => once('pl_' + k, () => std({ ...pbr('weathered_planks'), color, roughness: 1, metalness: 0 })),
+  planks: (k, color) => once('pl_' + k, () => parallax(std({ ...pbr('weathered_planks'), aoMap: tex('weathered_planks_ao.jpg'), aoMapIntensity: 0.9, color, roughness: 1, metalness: 0 }), tex('weathered_planks_disp.jpg'), 0.03, 'pomPlanks')),
   dock: () => M.planks('dock', lin(1.45, 1.32, 1.15)),
   darkWood: () => M.planks('dark', lin(0.85, 0.78, 0.7)),
   crateWood: () => M.planks('crate', lin(2.3, 1.85, 1.3)),
@@ -221,7 +220,7 @@ const M = {
   plaster: (k, color) => once('pls_' + k, () => std({ ...pbr('white_plaster_rough_01', { rough: false }), color, roughness: 0.93 })),
   concrete: () => M.plaster('concrete', lin(0.55, 0.54, 0.5)),
   roofIron: () => once('roof', () => std({ ...pbr('corrugated_iron_02', { rough: false }), metalness: 0.6, roughness: 0.55 })),
-  paint: (k, color, rust = 0.3, metal = 0.35) => once('pt_' + k, () => rustPatch(std({ ...pbr('green_metal_rust', { diff: false }), color, roughness: 1, metalness: metal }), rust)),
+  paint: (k, color, rust = 0.3, metal = 0.35) => once('pt_' + k, () => parallax(rustPatch(std({ ...pbr('green_metal_rust', { diff: false }), aoMap: tex('green_metal_rust_ao.jpg'), aoMapIntensity: 0.8, color, roughness: 1, metalness: metal }), rust), tex('green_metal_rust_disp.jpg'), 0.012, 'pomPaint')),
   rubber: () => once('rubber', () => std({ color: 0x111111, roughness: 0.88, metalness: 0 })),
   steel: () => once('steel', () => std({ color: 0xc4c7c9, roughness: 0.3, metalness: 1 })),
   bark: () => once('bark', () => std({ ...pbr('pine_bark', { rough: false }), roughness: 0.95 })),
@@ -1022,17 +1021,17 @@ function buildHull(o) {
 }
 
 function hullMaterial() {
-  const t = pbr('green_metal_rust', { diff: false });
-  const m = std({ normalMap: t.normalMap, roughnessMap: t.roughnessMap, roughness: 1, metalness: 0.3, side: THREE.DoubleSide, normalScale: new THREE.Vector2(0.6, 0.6) });
-  return patch(m, 'hull', {
+  const t = pbr('rusty_painted_metal', { diff: false });
+  const m = std({ normalMap: t.normalMap, roughnessMap: t.roughnessMap, aoMap: tex('rusty_painted_metal_ao.jpg'), aoMapIntensity: 1.0, roughness: 1, metalness: 0.3, side: THREE.DoubleSide, normalScale: new THREE.Vector2(0.9, 0.9) });
+  patch(m, 'hull', {
     uniforms: {
-      tRust: { value: tex('rust_coarse_01_diff.jpg', true) },
+      tRust: { value: tex('rust_coarse_01_diff.jpg', true) }, tWear: { value: tex('rusty_painted_metal_diff.jpg', true) },
       uTop: { value: new THREE.Color(0x14304a) }, uStripe: { value: new THREE.Color(0xe6e2d6) },
       uBoot: { value: new THREE.Color(0x111111) }, uBottom: { value: new THREE.Color(0x7a2016) },
     },
     vertPars: 'attribute float aSheer; varying float vSheer; varying vec3 vHP;',
     vertMain: 'vSheer = aSheer; vHP = position;',
-    fragPars: 'uniform sampler2D tRust; uniform vec3 uTop; uniform vec3 uStripe; uniform vec3 uBoot; uniform vec3 uBottom; varying float vSheer; varying vec3 vHP;',
+    fragPars: 'uniform sampler2D tRust; uniform sampler2D tWear; uniform vec3 uTop; uniform vec3 uStripe; uniform vec3 uBoot; uniform vec3 uBottom; varying float vSheer; varying vec3 vHP;',
     afterMap: /* glsl */`
       float hy = vHP.y;
       vec3 paint = hy < 0.05 ? uBottom : (hy < 0.17 ? uBoot : uTop);
@@ -1043,13 +1042,19 @@ function hullMaterial() {
       float rM = smoothstep(0.66, 0.8, streak + topW * 0.12) * step(0.17, hy);
       rM = max(rM, smoothstep(0.72, 0.85, wFbm(ruv * 5.0 + 3.0)) * 0.8);
       vec3 rustC = texture2D(tRust, ruv * 0.7).rgb;
-      vec3 hc = mix(paint, rustC * 0.8, rM);
+      vec3 wear = texture2D(tWear, vNormalMapUv).rgb;
+      float wl = dot(wear, vec3(0.299, 0.587, 0.114));
+      float wearRust = smoothstep(0.14, 0.32, wear.r - wear.b) * 0.6;
+      rM = max(rM, wearRust * step(0.17, hy));
+      paint *= mix(0.7, 1.25, smoothstep(0.1, 0.7, wl));
+      vec3 hc = mix(paint, mix(rustC, wear, 0.5) * 0.85, rM);
       float grime = (1.0 - smoothstep(0.0, 0.22, abs(hy - 0.06))) * (0.4 + 0.4 * wNoise(ruv * 6.0));
       hc = mix(hc, vec3(0.06, 0.075, 0.045), grime);
       diffuseColor.rgb = hc;`,
     afterRough: 'roughnessFactor = mix(roughnessFactor * 0.75, 0.92, max(rM, grime));',
     afterMetal: 'metalnessFactor = mix(0.3, 0.05, rM);',
   });
+  return parallax(m, tex('rusty_painted_metal_disp.jpg'), 0.018, 'pomHull');
 }
 
 /* =====================================================================

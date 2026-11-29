@@ -194,7 +194,7 @@ const lampTmp = Array.from({ length: 64 }, () => ({ pos: new THREE.Vector3(), co
 function nightLights(n) {
   if (port) {
     port.lights.forEach((l) => { l.intensity = n * 22; l.decay = 2; l.distance = 32; });
-    (port.group.userData.lampMaterials || []).forEach((m) => (m.emissiveIntensity = n * 14));
+    (port.group.userData.lampMaterials || []).forEach((m, i, a) => (m.emissiveIntensity = n * (i === a.length - 1 ? 5 : 12)));
   }
   if (island) {
     const u = island.userData;
@@ -203,9 +203,9 @@ function nightLights(n) {
   }
   const u = boat.mesh.userData;
   if (u.lantern) { u.lantern.intensity = n * 9; u.lantern.decay = 2; }
-  if (u.lanternMaterial) u.lanternMaterial.emissiveIntensity = n * 12;
+  if (u.lanternMaterial) u.lanternMaterial.emissiveIntensity = n * 6;
   if (u.headlight) u.headlight.intensity = headlightOn ? 450 : 0;
-  if (u.windowMaterial) u.windowMaterial.emissiveIntensity = 0.05 + n * 3;
+  if (u.windowMaterial) u.windowMaterial.emissiveIntensity = 0.03 + n * 1.0;
 }
 function updateLamps() {
   let k = 0;
