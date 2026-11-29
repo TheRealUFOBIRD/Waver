@@ -44,6 +44,8 @@ const bounce = new THREE.DirectionalLight(0xffffff, 0);
 const skyFill = new THREE.HemisphereLight(0xffffff, 0xffffff, 0);
 scene.add(bounce, bounce.target, skyFill);
 let clouds, post;
+const vegSmall = [], vegAll = [];
+let shadowFrame = 0;
 let grass = null, ocean, boat, port, island;
 const floaters = [], statics = [], lamps = [];
 let mode = 'loading', freeCam = false, headlightOn = false;
@@ -167,6 +169,14 @@ async function boot() {
   island = createIsland(); scene.add(island);
   scene.add(createSeabed(islandHeight));
   grass = new GrassField(scene, islandHeight, grassDensity);
+  // performance: only large things (trees, big rocks, buildings) cast shadows; vegetation is skipped in water passes
+  vegSmall.length = 0; vegAll.length = 0;
+  island.traverse((o) => {
+    if (!o.isMesh || o.name === 'terrain') return;
+    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    const r = o.geometry.boundingSphere.radius;
+    if (o.isInstancedMesh) { vegAll.push(o); if (r < 2.5) { vegSmall.push(o); o.castShadow = false; } }
+  });
   UI.setLoading(0.45, 'Building the harbour…'); await tick();
   port = createPort(); scene.add(port.group);
   UI.setLoading(0.6, 'Filling the ocean…'); await tick();
@@ -273,6 +283,7 @@ function applyWetness(dt, rain) {
     }
   });
 }
+const _camDir = new THREE.Vector3();
 let hudT = 0, perfT = 0, perfN = 0, perfSum = 0, sweepT = 0;
 function loop() {
   requestAnimationFrame(loop);
@@ -329,22 +340,26 @@ function loop() {
   if ((sweepT += dt) > 2) { sweepT = 0; sky.setupMaterials(scene); }
   applyWetness(dt, weather.state.rain || 0);
 
+  if (mode === 'play') {
+    camera.getWorldDirection(_camDir);
+    UI.setCompass(Math.atan2(_camDir.x, -_camDir.z) * 180 / Math.PI, boat.heading);
+  }
   hudT += dt;
   if (mode === 'play' && hudT > 0.1) {
     hudT = 0;
     UI.updateHUD({
       day: time.day, time: time.hours, label: time.label, waveScale: weather.waveOverride, freeCam, isNight: sky.night > 0.5,
       weather: weather.name, wind: w.wind, windDir: ((90 + w.windAngle * 180 / Math.PI) % 360 + 360) % 360,
-      heading: boat.heading, speed: boat.speed * 1.944, throttle: boat.throttle, timeSpeed: time.speed,
+      speed: boat.speed * 1.944, throttle: boat.throttle, rudder: boat.rudder, timeSpeed: time.speed,
     });
   }
 
   // shadows once per frame (shared by the reflection and main pass)
   renderer.shadowMap.needsUpdate = true;
-  const reflDone = ocean.renderReflection(renderer, scene, camera, [ocean.mesh, sky.dome, weather.bolt, ...weather.meshes, ...(grass ? grass.meshes : [])]);
+  const reflDone = ocean.renderReflection(renderer, scene, camera, [ocean.mesh, sky.dome, weather.bolt, ...weather.meshes, ...(grass ? grass.meshes : []), ...vegSmall]);
   if (reflDone) renderer.shadowMap.needsUpdate = false;
   if (grass) grass.update(dt, camera, w.wind, w.windAngle);
-  ocean.renderRefraction(renderer, scene, camera, [ocean.mesh, weather.bolt, ...weather.meshes, ...(grass ? grass.meshes : [])]);
+  ocean.renderRefraction(renderer, scene, camera, [ocean.mesh, weather.bolt, ...weather.meshes, ...(grass ? grass.meshes : []), ...vegAll]);
   renderer.shadowMap.needsUpdate = false;
   { const sunUp = THREE.MathUtils.smoothstep(sky.sunDir.y, -0.02, 0.08); post.ssao.setSun(sky.sunDir, sky.sunIrr, 0.22 * sunUp * (1 - Math.min(1, weather.state.overcast || 0))); }
   post.render(dt, sky.exposure);

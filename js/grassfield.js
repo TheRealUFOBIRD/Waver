@@ -169,9 +169,9 @@ export class GrassField {
       uGWind: { value: 4 }, uGWindDir: { value: new THREE.Vector2(1, 0) },
     };
     this.group = new THREE.Group();
-    this.near = ring(mask, { spacing: 0.115, radius: 22, inner: 0, hMul: 1.0, blades: 3, seg: 4, flowers: 1 }, this.shared);
-    this.far = ring(mask, { spacing: 0.3, radius: 68, inner: 19, hMul: 1.15, blades: 3, seg: 3, flowers: 1, wMul: 1.25 }, this.shared);
-    this.far2 = ring(mask, { spacing: 0.78, radius: 200, inner: 60, hMul: 1.35, blades: 2, seg: 2, wMul: 2.3 }, this.shared);
+    this.near = ring(mask, { spacing: 0.16, radius: 20, inner: 0, hMul: 1.0, blades: 3, seg: 3, flowers: 1, wMul: 1.3 }, this.shared);
+    this.far = ring(mask, { spacing: 0.42, radius: 60, inner: 17, hMul: 1.15, blades: 3, seg: 2, flowers: 1, wMul: 1.7 }, this.shared);
+    this.far2 = ring(mask, { spacing: 1.2, radius: 150, inner: 54, hMul: 1.35, blades: 2, seg: 1, wMul: 3.4 }, this.shared);
     this.group.add(this.near, this.far, this.far2);
     this.quality = 1;
     scene.add(this.group);

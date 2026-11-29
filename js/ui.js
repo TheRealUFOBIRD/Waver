@@ -94,10 +94,33 @@ function buildHUD() {
       <div class="hud-sep"></div>
       <div class="weather-row"><span class="wname">—</span><span class="wind"><span class="warrow">&#x2191;</span><span class="wtext">0.0 m/s</span></span></div>
     </div>
-    <div class="compass panel"><div class="strip">${ticks.join('')}</div><div class="marker"></div><div class="cdeg">000°</div></div>
-    <div class="panel hud-speed">
-      <div class="throttle"><div class="tzero"></div><div class="tfill"></div></div>
-      <div class="spd"><span class="sval">0.0</span><span class="sunit">kn</span></div>
+    <div class="compass panel"><div class="strip">${ticks.join('')}</div><div class="marker"></div><div class="ship-mark" title="Bow heading"></div><div class="cdeg">000°</div></div>
+    <div class="panel hud-bridge">
+      <div class="bridge-cell"><div class="bridge-cap">Helm</div><svg class="g-wheel" viewBox="0 0 100 100" aria-label="Rudder">
+  <g class="wheel-rot">
+    <g class="w-spokes"><line x1="50.0" y1="38.0" x2="50.0" y2="6.0"/><line x1="58.5" y1="41.5" x2="81.1" y2="18.9"/><line x1="62.0" y1="50.0" x2="94.0" y2="50.0"/><line x1="58.5" y1="58.5" x2="81.1" y2="81.1"/><line x1="50.0" y1="62.0" x2="50.0" y2="94.0"/><line x1="41.5" y1="58.5" x2="18.9" y2="81.1"/><line x1="38.0" y1="50.0" x2="6.0" y2="50.0"/><line x1="41.5" y1="41.5" x2="18.9" y2="18.9"/></g>
+    <circle class="w-rim" cx="50" cy="50" r="32"/><circle class="w-rim2" cx="50" cy="50" r="27"/>
+    <g class="w-knobs"><circle cx="50.0" cy="4.0" r="4.2"/><circle cx="82.5" cy="17.5" r="4.2"/><circle cx="96.0" cy="50.0" r="4.2"/><circle cx="82.5" cy="82.5" r="4.2"/><circle cx="50.0" cy="96.0" r="4.2"/><circle cx="17.5" cy="82.5" r="4.2"/><circle cx="4.0" cy="50.0" r="4.2"/><circle cx="17.5" cy="17.5" r="4.2"/></g>
+    <circle class="w-hub" cx="50" cy="50" r="10"/><circle class="w-hub2" cx="50" cy="50" r="4"/>
+    <path class="w-mark" d="M50 6 l3.5 6 h-7z"/>
+  </g>
+</svg></div>
+      <div class="bridge-cell tele-cell"><div class="bridge-cap">Engine</div><svg class="g-tele" viewBox="0 0 120 74" aria-label="Engine order telegraph">
+  <path class="t-face" d="M4.21 66.88 A56 56 0 1 1 115.79 66.88 L60 62 Z"/>
+  <path class="t-ast" d="M8.00 62.00 A52 52 0 0 1 58.19 10.03"/><path class="t-ahd" d="M61.81 10.03 A52 52 0 0 1 112.00 62.00"/>
+  <g class="t-ticks"><line x1="16.7" y1="54.4" x2="8.8" y2="53.0"/><line x1="31.7" y1="28.3" x2="26.6" y2="22.2"/><line x1="60.0" y1="18.0" x2="60.0" y2="10.0"/><line x1="88.3" y1="28.3" x2="93.4" y2="22.2"/><line x1="103.3" y1="54.4" x2="111.2" y2="53.0"/></g><g class="t-lab"><text x="25.5" y="58.4" class="astern">FULL</text><text x="37.5" y="37.7" class="astern">HALF</text><text x="60.0" y="29.5" class="stop">STOP</text><text x="82.5" y="37.7" class="ahead">HALF</text><text x="94.5" y="58.4" class="ahead">FULL</text></g>
+  <text x="22" y="72" class="t-cap">ASTERN</text><text x="98" y="72" class="t-cap">AHEAD</text>
+  <g class="t-needle"><path d="M60 62 L57.5 58 L60 16 L62.5 58 Z"/></g>
+  <circle class="t-hub" cx="60" cy="62" r="6"/>
+</svg><div class="t-order">STOP</div></div>
+      <div class="bridge-cell"><div class="bridge-cap">Log</div><svg class="g-speed" viewBox="0 0 100 100" aria-label="Speed">
+  <circle class="s-bezel" cx="50" cy="50" r="48"/><circle class="s-face" cx="50" cy="50" r="44"/>
+  <path class="s-red" d="M90.78 54.29 A41 41 0 0 1 85.51 70.50"/>
+  <g class="s-ticks"><line class="maj" x1="18.8" y1="68.0" x2="12.8" y2="71.5"/><line class="" x1="12.9" y1="62.1" x2="9.1" y2="63.3"/><line class="" x1="11.2" y1="54.1" x2="7.2" y2="54.5"/><line class="" x1="11.2" y1="45.9" x2="7.2" y2="45.5"/><line class="" x1="12.9" y1="37.9" x2="9.1" y2="36.7"/><line class="maj" x1="18.8" y1="32.0" x2="12.8" y2="28.5"/><line class="" x1="21.0" y1="23.9" x2="18.0" y2="21.2"/><line class="" x1="27.1" y1="18.4" x2="24.7" y2="15.2"/><line class="" x1="34.1" y1="14.4" x2="32.5" y2="10.7"/><line class="" x1="41.9" y1="11.9" x2="41.1" y2="7.9"/><line class="maj" x1="50.0" y1="14.0" x2="50.0" y2="7.0"/><line class="" x1="58.1" y1="11.9" x2="58.9" y2="7.9"/><line class="" x1="65.9" y1="14.4" x2="67.5" y2="10.7"/><line class="" x1="72.9" y1="18.4" x2="75.3" y2="15.2"/><line class="" x1="79.0" y1="23.9" x2="82.0" y2="21.2"/><line class="maj" x1="81.2" y1="32.0" x2="87.2" y2="28.5"/><line class="" x1="87.1" y1="37.9" x2="90.9" y2="36.7"/><line class="" x1="88.8" y1="45.9" x2="92.8" y2="45.5"/><line class="" x1="88.8" y1="54.1" x2="92.8" y2="54.5"/><line class="" x1="87.1" y1="62.1" x2="90.9" y2="63.3"/><line class="maj" x1="81.2" y1="68.0" x2="87.2" y2="71.5"/></g><g class="s-lab"><text x="25.8" y="67.0">0</text><text x="25.8" y="39.0">5</text><text x="50.0" y="25.0">10</text><text x="74.2" y="39.0">15</text><text x="74.2" y="67.0">20</text></g>
+  <text class="s-val" x="50" y="72">0.0</text><text class="s-unit" x="50" y="81">KNOTS</text>
+  <g class="s-needle"><path d="M50 50 L48 52 L50 12 L52 52 Z"/></g>
+  <circle class="s-hub" cx="50" cy="50" r="4.5"/>
+</svg></div>
     </div>
     <div class="hud-hint"><kbd>#</kbd> Admin</div>`;
   document.body.appendChild(h);
@@ -105,7 +128,8 @@ function buildHUD() {
   E.clock = h.querySelector('.clock'); E.dn = h.querySelector('.dn-icon');
   E.wname = h.querySelector('.wname'); E.wtext = h.querySelector('.wtext'); E.warrow = h.querySelector('.warrow');
   E.strip = h.querySelector('.strip'); E.cdeg = h.querySelector('.cdeg');
-  E.tfill = h.querySelector('.tfill'); E.sval = h.querySelector('.sval');
+  E.wheel = h.querySelector('.wheel-rot'); E.tNeedle = h.querySelector('.t-needle'); E.tOrder = h.querySelector('.t-order');
+  E.sNeedle = h.querySelector('.s-needle'); E.sVal = h.querySelector('.s-val'); E.shipMark = h.querySelector('.ship-mark');
 }
 
 function buildAdmin() {
@@ -189,12 +213,24 @@ export const UI = {
   hideMenu() { E.menu && E.menu.classList.add('hidden'); },
   showHUD() { E.hud && E.hud.classList.remove('hidden'); },
   hideHUD() { E.hud && E.hud.classList.add('hidden'); },
+  // per-frame compass (camera view direction) + bow marker
+  setCompass(camHeading, shipHeading) {
+    if (!E.strip) return;
+    const hd = ((camHeading % 360) + 360) % 360, r = Math.round(hd * 4) / 4;
+    if (r !== lastHead) {
+      lastHead = r;
+      E.strip.style.transform = `translateX(${-r * PX}px)`;
+      E.cdeg.textContent = String(Math.round(hd) % 360).padStart(3, '0') + '°';
+    }
+    if (shipHeading != null) {
+      let rel = ((shipHeading - hd + 540) % 360) - 180;
+      const lim = 170;
+      E.shipMark.style.transform = `translateX(${(Math.max(-lim, Math.min(lim, rel * PX))).toFixed(1)}px)`;
+      E.shipMark.classList.toggle('edge', Math.abs(rel * PX) > lim);
+    }
+  },
   updateHUD(d) {
     if (!E.hud || !d) return;
-    if (d.heading != null) {
-      const hd = ((d.heading % 360) + 360) % 360, r = Math.round(hd * 4) / 4;
-      if (r !== lastHead) { lastHead = r; E.strip.style.transform = `translateX(${-r * PX}px)`; }
-    }
     const now = performance.now();
     if (now - lastHud < 100) return;
     lastHud = now;
@@ -209,14 +245,19 @@ export const UI = {
       if (!S.drag.wind) { E.ar.wind.value = d.wind; E.av.wind.textContent = d.wind.toFixed(1) + ' m/s'; }
     }
     if (d.windDir != null) E.warrow.style.transform = `rotate(${d.windDir}deg)`;
-    if (d.heading != null) E.cdeg.textContent = String(Math.round(((d.heading % 360) + 360) % 360) % 360).padStart(3, '0') + '°';
-    if (d.speed != null) E.sval.textContent = Math.abs(d.speed).toFixed(1);
-    if (d.throttle != null) {
-      const t = Math.max(-1, Math.min(1, d.throttle));
-      E.tfill.style.height = Math.abs(t) * 50 + '%';
-      E.tfill.style.bottom = t >= 0 ? '50%' : (50 - Math.abs(t) * 50) + '%';
-      E.tfill.classList.toggle('rev', t < 0);
+    if (d.speed != null) {
+      const kn = Math.abs(d.speed);
+      E.sVal.textContent = kn.toFixed(1);
+      E.sNeedle.setAttribute('transform', `rotate(${(-120 + Math.min(kn, 21) * 12).toFixed(1)} 50 50)`);
     }
+    if (d.throttle != null) {
+      const t = Math.max(-0.5, Math.min(1, d.throttle));
+      const ang = t >= 0 ? t * 80 : (t / 0.5) * 80;
+      E.tNeedle.setAttribute('transform', `rotate(${ang.toFixed(1)} 60 62)`);
+      const ord = t > 0.7 ? 'FULL AHEAD' : t > 0.3 ? 'HALF AHEAD' : t > 0.04 ? 'SLOW AHEAD' : t < -0.35 ? 'FULL ASTERN' : t < -0.04 ? 'HALF ASTERN' : 'STOP';
+      if (E.tOrder.textContent !== ord) { E.tOrder.textContent = ord; E.tOrder.className = 't-order ' + (t > 0.04 ? 'ahead' : t < -0.04 ? 'astern' : ''); }
+    }
+    if (d.rudder != null) E.wheel.setAttribute('transform', `rotate(${(-d.rudder * 160).toFixed(1)} 50 50)`);
     if (d.waveScale != null && !S.drag.wave) { E.ar.wave.value = d.waveScale; E.av.wave.textContent = (+d.waveScale).toFixed(2); }
     if (d.timeSpeed != null && d.timeSpeed !== S.timeSpeed) { S.timeSpeed = d.timeSpeed; syncTS(); }
     if (d.freeCam != null && !!d.freeCam !== S.freeCam) { S.freeCam = !!d.freeCam; syncFC(); }

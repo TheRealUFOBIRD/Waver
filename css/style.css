@@ -373,3 +373,61 @@ kbd { background: var(--btn); color: #fff; border-color: var(--edge); box-shadow
 .hud-hint { opacity: 1; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 1.5em; margin: 0.4em 0 1em; font-family: var(--serif); font-weight: 700; color: #fff; }
 .set-row .abtn { min-width: 4.5em; }
+
+/* ---------- bridge console (bottom right): helm wheel, engine telegraph, speed log ---------- */
+.hud-bridge {
+  position: absolute; right: 1.2em; bottom: 1.2em; display: flex; align-items: flex-end; gap: 0.9em;
+  padding: 0.7em 1.1em 0.8em;
+}
+.bridge-cell { display: flex; flex-direction: column; align-items: center; gap: 0.25em; }
+.bridge-cap {
+  font-family: var(--sc); font-weight: 700; font-size: 0.72em; letter-spacing: 0.12em; text-transform: uppercase;
+  color: #e9dcbc; padding: 0.05em 0.7em; background: linear-gradient(180deg, #8f3330, #6e2324);
+  box-shadow: inset 0 0 0 1px #050403; text-shadow: 0 1px 0 #000;
+}
+.hud-bridge svg { display: block; filter: drop-shadow(0 2px 2px rgba(0,0,0,0.7)); }
+.g-wheel { width: 5.6em; height: 5.6em; }
+.g-wheel .wheel-rot { transition: transform 0.12s linear; }
+.g-wheel .w-spokes line { stroke: #6b4223; stroke-width: 4.5; stroke-linecap: round; }
+.g-wheel .w-knobs circle { fill: #7a4c28; stroke: #2a1a0e; stroke-width: 1; }
+.g-wheel .w-rim { fill: none; stroke: #8a5a30; stroke-width: 6; }
+.g-wheel .w-rim2 { fill: none; stroke: #c79b55; stroke-width: 1.2; opacity: 0.8; }
+.g-wheel .w-hub { fill: #c79b55; stroke: #3a2a14; stroke-width: 1.5; }
+.g-wheel .w-hub2 { fill: #3a2a14; }
+.g-wheel .w-mark { fill: #f0b45a; }
+.tele-cell { position: relative; }
+.g-tele { width: 8.6em; height: 5.3em; }
+.g-tele .t-face { fill: #efe3c4; stroke: #c79b55; stroke-width: 3; }
+.g-tele .t-ast { fill: none; stroke: #8f3330; stroke-width: 6; opacity: 0.85; }
+.g-tele .t-ahd { fill: none; stroke: #2f5a3a; stroke-width: 6; opacity: 0.85; }
+.g-tele .t-ticks line { stroke: #241a12; stroke-width: 1.6; }
+.g-tele .t-lab text { font: 700 6.2px 'Alegreya SC', Georgia, serif; text-anchor: middle; fill: #241a12; }
+.g-tele .t-lab text.astern { fill: #7a1f1c; } .g-tele .t-lab text.ahead { fill: #1f4a2c; }
+.g-tele .t-cap { font: 700 5.5px 'Alegreya SC', Georgia, serif; text-anchor: middle; fill: #e9dcbc; }
+.g-tele .t-needle { transition: transform 0.25s cubic-bezier(.3,1.4,.5,1); }
+.g-tele .t-needle path { fill: #1a1410; stroke: #c79b55; stroke-width: 0.8; }
+.g-tele .t-hub { fill: #c79b55; stroke: #3a2a14; stroke-width: 1.5; }
+.t-order {
+  font-family: var(--serif); font-weight: 900; font-size: 0.78em; letter-spacing: 0.06em; color: #e9dcbc;
+  text-shadow: 0 1px 2px #000; min-height: 1.1em;
+}
+.t-order.ahead { color: #9fd39f; } .t-order.astern { color: #f0a090; }
+.g-speed { width: 5.8em; height: 5.8em; }
+.g-speed .s-bezel { fill: #c79b55; stroke: #3a2a14; stroke-width: 1.5; }
+.g-speed .s-face { fill: #17120e; stroke: #050403; stroke-width: 1; }
+.g-speed .s-red { fill: none; stroke: #8f3330; stroke-width: 3; }
+.g-speed .s-ticks line { stroke: #e9dcbc; stroke-width: 0.9; opacity: 0.8; }
+.g-speed .s-ticks line.maj { stroke-width: 1.8; opacity: 1; }
+.g-speed .s-lab text { font: 700 7.5px 'Fraunces', Georgia, serif; fill: #e9dcbc; text-anchor: middle; }
+.g-speed .s-val { font: 900 11px 'Fraunces', Georgia, serif; fill: #fff; text-anchor: middle; }
+.g-speed .s-unit { font: 700 5px 'Alegreya SC', Georgia, serif; fill: #c9bda6; text-anchor: middle; letter-spacing: 0.1em; }
+.g-speed .s-needle { transition: transform 0.15s linear; }
+.g-speed .s-needle path { fill: #f0b45a; stroke: #3a2a14; stroke-width: 0.5; }
+.g-speed .s-hub { fill: #c79b55; stroke: #3a2a14; stroke-width: 1; }
+/* compass: bow marker shows where the ship points relative to the camera view */
+.compass .ship-mark {
+  position: absolute; left: 50%; bottom: 0.15em; width: 0; height: 0; margin-left: -5px;
+  border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 8px solid #f0b45a;
+  filter: drop-shadow(0 1px 1px #000); transition: transform 0.08s linear;
+}
+.compass .ship-mark.edge { opacity: 0.45; }

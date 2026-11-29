@@ -554,7 +554,7 @@ ${fftBlock}
 
 /* ---------------------------------------------------------------- geometry */
 
-function buildGeometry(half = 6000, seg = 960, a = 0.022, pw = 3) {
+function buildGeometry(half = 6000, seg = 640, a = 0.022, pw = 3) {
   const coords = new Float64Array(seg + 1);
   for (let i = 0; i <= seg; i++) {
     const t = (i / seg) * 2 - 1;
