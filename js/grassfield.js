@@ -170,13 +170,12 @@ export class GrassField {
       uGWind: { value: 4 }, uGWindDir: { value: new THREE.Vector2(1, 0) },
     };
     this.group = new THREE.Group();
-    this.near = ring(mask, { spacing: 0.16, radius: 20, inner: 0, hMul: 1.0, blades: 3, seg: 3, flowers: 0, wMul: 1.3 }, this.shared);
-    this.far = shellGrass(mask, RECT, { size: 270, seg: 180, layers: 10, inner: 15, radius: 130, density: 5.0 }, this.shared);
-    this.group.add(this.near, this.far);
+    this.far = shellGrass(mask, RECT, { size: 270, seg: 180, layers: 10, inner: 0, radius: 130, density: 5.0 }, this.shared);
+    this.group.add(this.far);
     this.quality = 1;
     scene.add(this.group);
   }
-  get meshes() { return [this.near, this.far]; }
+  get meshes() { return [this.far]; }
   setQuality(level) { this.quality = level; }
   update(dt, camera, wind, windAngle) {
     const s = this.shared;
@@ -186,7 +185,6 @@ export class GrassField {
     s.uGWindDir.value.set(Math.cos(windAngle), Math.sin(windAngle));
     // distance-based ring culling (camera far out at sea or high up)
     const p = camera.position, dIsl = Math.hypot(p.x, p.z) - ISLAND_R, alt = p.y;
-    this.near.visible = dIsl < 22 && alt < 60;
     this.far.visible = this.quality > 0 && dIsl < 135 && alt < 200;
   }
 }

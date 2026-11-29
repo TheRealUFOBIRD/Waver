@@ -61,7 +61,7 @@ float shh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); 
   vec2 cell = floor(q);
   float r0 = shh(cell), r1 = shh(cell + 7.13), r2 = shh(cell + 3.31);
   // dithered fade-in behind the real-blade ring and fade-out at the far edge
-  float vis = smoothstep(uInner * 0.75, uInner * 1.25, vShDist) * (1.0 - smoothstep(uRadius * 0.7, uRadius, vShDist));
+  float vis = (uInner > 0.0 ? smoothstep(uInner * 0.75, uInner * 1.25, vShDist) : 1.0) * (1.0 - smoothstep(uRadius * 0.7, uRadius, vShDist));
   if (r2 > vis) discard;
   float bh = (0.35 + 0.65 * shh(cell + 11.7)) * min(1.0, vShDens * 1.3);
   if (vShell > bh) discard;
