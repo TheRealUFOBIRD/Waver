@@ -543,8 +543,6 @@ export function buildPort(H) {
           const inner = Math.abs(off) < 1.5, sc = inner ? 1.5 + R() * 0.9 : 1.2 + R() * 0.8;
           lists[(R() * geos.length) | 0].push([p.x, (inner ? 0.35 : -0.55) + R() * 0.45, p.z, R() * 6.28, sc, (R() - 0.5) * 1.1, (R() - 0.5) * 1.1]);
         }
-        const bed = Math.min(-0.8, islandHeight(c.x, c.z));
-        lists[(R() * geos.length) | 0].push([c.x, bed * 0.5 - 0.4, c.z, R() * 6.28, 2.6 + R() * 0.6, 0, 0]);
       }
       if (any) addCollider((a.x + b.x) / 2, (a.z + b.z) / 2, 3.4, len / 2 + 0.6, Math.atan2(b.x - a.x, b.z - a.z));
     }
